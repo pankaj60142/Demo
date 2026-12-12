@@ -1,6 +1,6 @@
 # Demo
 
-A small ASP.NET Core Web API (targeting **.NET 10**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. Swagger UI is available when the app runs in Development.
+A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. Swagger UI is available when the app runs in Development.
 
 ## The task
 
@@ -15,7 +15,7 @@ Create a Web API in .NET that does the following:
 
 | Area          | Used                                         |
 |---------------|----------------------------------------------|
-| Framework     | ASP.NET Core Web API, .NET 10 (`net10.0`)    |
+| Framework     | ASP.NET Core Web API, .NET 11 (`net11.0`)    |
 | Data access   | Dapper + Microsoft.Data.SqlClient            |
 | Database      | SQL Server / SQL Server Express              |
 | Logging       | log4net with the ADO.NET appender (`Log` table) |
@@ -90,7 +90,7 @@ If your server or instance name is different, update both. On newer SqlClient ve
 
 ## Prerequisites
 
-- [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine) with the **ASP.NET and web development** workload, or the [.NET 10 SDK](https://dotnet.microsoft.com/download) if you're using the command line
+- [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine, updated to a version that supports .NET 11) with the **ASP.NET and web development** workload, or the [.NET 11 SDK](https://dotnet.microsoft.com/download) if you're using the command line
 - [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) (or any SQL Server edition)
 - [Postman](https://www.postman.com/downloads/) (optional; you can use Swagger UI instead)
 
