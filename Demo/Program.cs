@@ -53,7 +53,7 @@ var app = builder.Build();
 
 // Checked here so an unknown Database:Provider stops the app at startup, not on the first request.
 var useInMemoryDatabase = DatabaseProvider.IsInMemory(app.Configuration["Database:Provider"]);
-Log4NetSetup.Configure(app.Environment, useInMemoryDatabase);
+Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
 
 // In Development, WebApplication shows the developer exception page automatically.
 app.UseHttpsRedirection();

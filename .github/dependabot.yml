@@ -1,0 +1,22 @@
+# Opens pull requests when dependencies have updates or security fixes.
+# CI runs on each one, so a broken update shows up as a failing check.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      # Minor and patch updates arrive together in one PR; major versions get their own.
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly

@@ -156,6 +156,42 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task UpdateAccount_NameAtMaxLength_IsAccepted()
+        {
+            var name = new string('a', Account.AccountNameMaxLength);
+
+            var response = await _client.PutAsync($"/Account/UpdateAccount?newAccountName=%20{name}%20&snam=TST001", null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(name, _repository.Accounts.Single(a => a.Snam == "TST001").AccountName);
+        }
+
+        [Fact]
+        public async Task UpdateAccount_NameTooLong_Returns400WithoutUpdating()
+        {
+            var name = new string('a', Account.AccountNameMaxLength + 1);
+
+            var response = await _client.PutAsync($"/Account/UpdateAccount?newAccountName={name}&snam=TST001", null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("newAccountName must be 240 characters or fewer", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(0, _repository.UpdateCalls);
+            Assert.Equal("Happy", _repository.Accounts.Single(a => a.Snam == "TST001").AccountName);
+        }
+
+        [Fact]
+        public async Task UpdateAccount_SnamTooLong_Returns400()
+        {
+            var snam = new string('S', Account.SnamMaxLength + 1);
+
+            var response = await _client.PutAsync($"/Account/UpdateAccount?newAccountName=Joyful&snam={snam}", null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("snam must be 50 characters or fewer", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Fact]
         public async Task UpdateAccount_DatabaseError_Returns500()
         {
             _repository.Throw = true;

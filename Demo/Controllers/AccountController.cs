@@ -93,6 +93,16 @@ namespace Demo.Controllers
                 return BadRequest();
             }
 
+            // Longer values don't fit the ACCOUNTS columns; SQL Server would reject them with an error.
+            if (validNewAccountName.Length > Account.AccountNameMaxLength)
+            {
+                return TooLong(nameof(newAccountName), Account.AccountNameMaxLength);
+            }
+            if (validSnam.Length > Account.SnamMaxLength)
+            {
+                return TooLong(nameof(snam), Account.SnamMaxLength);
+            }
+
             try
             {
                 var account = await _accountService.GetAccountBySnam(validSnam);
@@ -118,6 +128,11 @@ namespace Demo.Controllers
                 return ServerError(ex);
             }
         }
+
+        private ObjectResult TooLong(string parameter, int maxLength) =>
+            Problem(statusCode: StatusCodes.Status400BadRequest,
+                    title: "Input too long.",
+                    detail: $"{parameter} must be {maxLength} characters or fewer.");
 
         private ObjectResult ServerError(Exception ex)
         {
