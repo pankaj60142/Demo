@@ -28,9 +28,12 @@ Demo.sln
 Dockerfile                      # Container image (uses the in-memory database by default)
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
-Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables
+Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
 Demo.postman_collection.json    # Postman requests for every endpoint
 Demo/
+  Program.cs                         # App startup: services, logging, endpoints
+  Log4NetSetup.cs                    # Loads Log4Net.config once at startup
+  DatabaseProvider.cs                # Reads the Database:Provider setting
   Controllers/AccountController.cs   # API endpoints
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
@@ -81,7 +84,7 @@ An unknown value (anything other than `SqlServer` or `InMemory`) stops the app a
 
 ### SQL Server
 
-`Demo DB Script.sql` creates the `Demo` database with these tables:
+`Demo DB Script.sql` creates the `Demo` database with these tables and adds the three sample accounts (Happy, Lucky, Good):
 
 ```sql
 CREATE TABLE [dbo].[ACCOUNTS] (
@@ -101,15 +104,16 @@ CREATE TABLE [dbo].[Log] (
 ) ON [PRIMARY]
 ```
 
-The script doesn't add any data. To add sample rows, run:
+Run it in SQL Server Management Studio, Azure Data Studio or `sqlcmd`, for example:
 
-```sql
-INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Happy', 'TST001')
-INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Lucky', 'TST002')
-INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Good',  'TST003')
+```bash
+sqlcmd -S localhost\SQLEXPRESS -E -C -i "Demo DB Script.sql"
 ```
 
-> **Note:** the script also creates a database user `DemoUser` for a login with the same name, and it hardcodes the `.mdf`/`.ldf` file paths for an instance named `SQLEXPRESS02`. If the `DemoUser` login doesn't exist or your instance's data folder is different, edit or remove those lines first. Running only the two `CREATE TABLE` statements against an empty `Demo` database also works.
+Notes:
+- The database files go in your SQL Server instance's default data folder.
+- If a SQL Server login named `DemoUser` exists, the script also adds it to the database as `db_owner`. Otherwise that step is skipped.
+- If a `Demo` database already exists, the `CREATE` statements fail and the sample rows are only added if `ACCOUNTS` is empty. To start fresh, drop the old database first.
 
 ## Configuration
 
