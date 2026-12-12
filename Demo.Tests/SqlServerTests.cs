@@ -113,6 +113,24 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task Health_ReportsWhetherTheDatabaseIsUsable()
+        {
+            RequireSqlServer();
+
+            using (var factory = CreateFactory())
+            {
+                var healthy = await factory.CreateClient().GetAsync("/health", Ct);
+                Assert.Equal(HttpStatusCode.OK, healthy.StatusCode);
+            }
+
+            using (var factory = CreateFactory(apiDatabase: "NoSuchDatabase"))
+            {
+                var unhealthy = await factory.CreateClient().GetAsync("/health", Ct);
+                Assert.Equal(HttpStatusCode.ServiceUnavailable, unhealthy.StatusCode);
+            }
+        }
+
+        [Fact]
         public async Task Logging_WritesRequestsToTheLogTable()
         {
             RequireSqlServer();

@@ -76,3 +76,28 @@ jobs:
 
       - name: SQL Server tests (database script, queries, Log table)
         run: dotnet test --solution Demo.sln --configuration Release --no-build -- --filter-class "Demo.Tests.SqlServerTests"
+
+  docker-compose:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Start SQL Server, create the database and start the API
+        run: docker compose up --detach --build --wait --wait-timeout 300
+
+      - name: Check the API through the Compose stack
+        run: |
+          curl --fail --silent --show-error http://localhost:8080/health
+          echo
+          curl --fail --silent --show-error http://localhost:8080/Account/GetAllAccounts | tee accounts.json
+          echo
+          grep -q '"snam":"TST003"' accounts.json
+
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes

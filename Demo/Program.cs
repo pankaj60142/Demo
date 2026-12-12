@@ -39,6 +39,10 @@ builder.Services.AddTransient<IHelper, Helper>();
 builder.Services.AddTransient<IAccountService, AccountService>();
 builder.Services.AddControllers();
 
+// GET /health: "Healthy" (200) or "Unhealthy" (503), including a database check.
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(10));
+
 // Built-in OpenAPI document generation (served at /openapi/v1.json in Development).
 builder.Services.AddOpenApi("v1", options =>
 {
@@ -60,6 +64,7 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/health");
 
 if (app.Environment.IsDevelopment())
 {

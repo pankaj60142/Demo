@@ -1,0 +1,84 @@
+# Runs the API with SQL Server 2025 Express for local development:
+#
+#   docker compose up --build
+#
+# Then open http://localhost:8080/scalar (or /health, /Account/GetAllAccounts).
+# Stop with Ctrl+C; "docker compose down" removes the containers, "down -v" also deletes the database.
+#
+# The sa password below is a local-development default. Set SA_PASSWORD (for example in a
+# .env file next to this one) to use your own. SQL Server needs 8+ characters with three of:
+# upper case, lower case, digits, symbols.
+
+name: demo
+
+x-sa-password: &sa-password ${SA_PASSWORD:-Local_Dev_Passw0rd_123}
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Express
+      MSSQL_SA_PASSWORD: *sa-password
+    ports:
+      # Reach it from your machine (for example SSMS) at localhost,14333 so it doesn't clash
+      # with a SQL Server already installed on port 1433.
+      - "14333:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -b -Q 'SELECT 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  # Creates the Demo database from "Demo DB Script.sql" the first time, then exits.
+  # On later runs the database already exists (it's kept in the sqldata volume) and this does nothing.
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: *sa-password
+    volumes:
+      - ./Demo DB Script.sql:/scripts/create-demo-db.sql:ro
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        sql="/opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P $$SA_PASSWORD -C -b -h -1 -W"
+        if [ "$$($$sql -Q "SET NOCOUNT ON; SELECT CASE WHEN DB_ID(N'Demo') IS NULL THEN 0 ELSE 1 END")" = "1" ]; then
+          echo "Demo database already exists."
+        else
+          echo "Creating the Demo database..."
+          $$sql -i /scripts/create-demo-db.sql
+        fi
+    restart: "no"
+
+  api:
+    build: .
+    image: demo-api
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      # Development turns on the Scalar page (/scalar) and the OpenAPI description (/openapi/v1.json).
+      ASPNETCORE_ENVIRONMENT: Development
+      Database__Provider: SqlServer
+      ConnectionStrings__DemoConnection: &connection "Server=sqlserver,1433;Database=Demo;User Id=sa;Password=${SA_PASSWORD:-Local_Dev_Passw0rd_123};TrustServerCertificate=True;"
+      ConnectionStrings__log4net: *connection
+    ports:
+      - "8080:8080"
+    healthcheck:
+      # The runtime image has no curl, so ask /health through bash's built-in TCP support.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  sqldata:
