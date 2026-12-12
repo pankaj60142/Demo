@@ -1,0 +1,99 @@
+name: Release
+
+# One-click release: Actions → Release → Run workflow (on master).
+#  1. Picks today's tag, V<year>.<month>.<day> (V2026.12.12.2 and so on if it's taken).
+#  2. Runs the whole CI on master's latest commit: tests, SQL Server tests, Docker Compose with
+#     the Postman collection, and the image build, publishing the image under the tag.
+#  3. Only if all of that passes, creates the tag and the GitHub release, with notes listing the
+#     pull requests merged since the previous release.
+on:
+  workflow_dispatch:
+    inputs:
+      time_zone:
+        description: Time zone for today's date in the tag, for example UTC, Europe/London or Asia/Kolkata
+        type: string
+        default: UTC
+        required: true
+      notes:
+        description: Optional text for the top of the release notes (Markdown)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# One release at a time, so two runs can't pick the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    # Releases come from master only.
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, to find a free name
+
+      - name: Choose the tag
+        id: tag
+        env:
+          TIME_ZONE: ${{ inputs.time_zone }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TIME_ZONE" =~ ^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$ ]] || [ ! -f "/usr/share/zoneinfo/$TIME_ZONE" ]; then
+            echo "::error::Unknown time zone '$TIME_ZONE'. Use a name like UTC, Europe/London or Asia/Kolkata."
+            exit 1
+          fi
+          read -r year month day < <(TZ="$TIME_ZONE" date '+%Y %m %d')
+          base="V${year}.$((10#$month)).$((10#$day))"
+          tag="$base"
+          n=1
+          while git rev-parse --quiet --verify "refs/tags/$tag" > /dev/null; do
+            n=$((n + 1))
+            tag="$base.$n"
+          done
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: **$tag** on \`${GITHUB_SHA::7}\` (today in $TIME_ZONE)" >> "$GITHUB_STEP_SUMMARY"
+
+  ci:
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      release_tag: ${{ needs.prepare.outputs.tag }}
+
+  publish:
+    needs: [prepare, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$TAG"
+          {
+            if [ -n "$NOTES" ]; then printf '%s\n\n' "$NOTES"; fi
+            echo "**Docker image:** \`$image\` (linux/amd64 and linux/arm64)"
+            echo
+            echo '```bash'
+            echo "docker pull $image"
+            echo '```'
+          } > notes.md
+          # --generate-notes adds the pull requests merged since the previous release after notes.md.
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file notes.md --generate-notes
+          echo "Published [$TAG]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG) and \`$image\`" >> "$GITHUB_STEP_SUMMARY"
