@@ -1,6 +1,6 @@
 # Demo
 
-A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. Swagger UI is available when the app runs in Development.
+A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. When the app runs in Development, it serves an OpenAPI description of the API and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
 
 ## The task
 
@@ -19,7 +19,7 @@ Create a Web API in .NET that does the following:
 | Data access   | Dapper + Microsoft.Data.SqlClient            |
 | Database      | SQL Server / SQL Server Express, or in-memory |
 | Logging       | log4net with the ADO.NET appender (`Log` table) |
-| API docs      | Swashbuckle (Swagger UI)                     |
+| API docs      | Built-in OpenAPI (Microsoft.AspNetCore.OpenApi) + Scalar UI |
 
 ## Project structure
 
@@ -44,6 +44,7 @@ Demo.Tests/
   AccountApiTests.cs                 # xUnit API tests for all three endpoints
   FakeAccountRepository.cs           # Test double used by AccountApiTests
   InMemory*Tests.cs                  # Tests for the in-memory database option
+  OpenApiTests.cs                    # Tests for the OpenAPI description and Scalar page
 ```
 
 ## Database
@@ -133,7 +134,7 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 - [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine, updated to a version that supports .NET 11) with the **ASP.NET and web development** workload, or the [.NET 11 SDK](https://dotnet.microsoft.com/download) if you're using the command line
 - [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) (or any SQL Server edition). Not needed if you use the in-memory database.
 - [Docker](https://www.docker.com/) (optional; only to run the API in a container)
-- [Postman](https://www.postman.com/downloads/) (optional; you can use Swagger UI instead)
+- [Postman](https://www.postman.com/downloads/) (optional; you can use the Scalar page instead)
 
 ## Steps to run the API
 
@@ -152,10 +153,12 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
    cd Demo
    dotnet run
    ```
-7. Your browser opens Swagger UI at `/swagger`:
-   - IIS Express: `https://localhost:44338/swagger`
-   - `dotnet run` / Demo profile: `https://localhost:5001/swagger`
-8. Import `Demo.postman_collection.json` into Postman and run the requests. The collection uses the IIS Express URL (`https://localhost:44338`). If you started the app with `dotnet run`, change the port to `5001`.
+7. Your browser opens the Scalar API page at `/scalar`:
+   - IIS Express: `https://localhost:44338/scalar`
+   - `dotnet run` / Demo profile: `https://localhost:5001/scalar`
+
+   Pick an endpoint to see its parameters and responses, and send a test request from the page. The OpenAPI description is at `/openapi/v1.json`, which you can also import into Postman.
+8. Or import `Demo.postman_collection.json` into Postman and run the requests. The collection uses the IIS Express URL (`https://localhost:44338`). If you started the app with `dotnet run`, change the port to `5001`.
 
 ## API endpoints
 
@@ -225,13 +228,13 @@ Then open `http://localhost:8080/Account/GetAllAccounts`.
 
 The container uses the **in-memory database** by default, so it works without SQL Server.
 
-**Swagger UI** is only turned on in Development. To use it in the container:
+The **Scalar page and OpenAPI description** are only turned on in Development. To use them in the container:
 
 ```bash
 docker run --rm -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Development demo-api
 ```
 
-Then open `http://localhost:8080/swagger`.
+Then open `http://localhost:8080/scalar` (or `http://localhost:8080/openapi/v1.json`).
 
 ### Using SQL Server from the container
 

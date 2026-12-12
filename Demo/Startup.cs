@@ -17,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
+using Scalar.AspNetCore;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -71,9 +72,14 @@ namespace Demo
             services.AddTransient<IHelper, Helper>();
             services.AddTransient<IAccountService, AccountService>();
             services.AddControllers();
-            services.AddSwaggerGen(c =>
+            // Built-in OpenAPI document generation (served at /openapi/v1.json in Development).
+            services.AddOpenApi("v1", options =>
             {
-                c.SwaggerDoc("v1", new OpenApiInfo { Title = "Demo", Version = "v1" });
+                options.AddDocumentTransformer((document, context, cancellationToken) =>
+                {
+                    document.Info = new OpenApiInfo { Title = "Demo", Version = "v1" };
+                    return Task.CompletedTask;
+                });
             });
         }
 
@@ -85,8 +91,6 @@ namespace Demo
             if (env.IsDevelopment())
             {
                 app.UseDeveloperExceptionPage();
-                app.UseSwagger();
-                app.UseSwaggerUI(c => c.SwaggerEndpoint("./v1/swagger.json", "Demo v1"));
             }
 
             app.UseHttpsRedirection();
@@ -98,6 +102,12 @@ namespace Demo
             app.UseEndpoints(endpoints =>
             {
                 endpoints.MapControllers();
+
+                if (env.IsDevelopment())
+                {
+                    endpoints.MapOpenApi();                 // /openapi/v1.json
+                    endpoints.MapScalarApiReference(options => options.WithTitle("Demo API")); // /scalar
+                }
             });
         }
 
