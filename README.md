@@ -417,7 +417,7 @@ docker run --rm -p 8080:8080 ghcr.io/pankaj60142/demo:latest
 |---|---|
 | `latest` | The newest commit on `master` |
 | `sha-<commit>` | A specific commit, for example `sha-1a2b3c4` |
-| `V51.4.2026` | A release: the image built from that release tag (see [Releases](#releases)) |
+| `V2026.12.12` | A release: the image built from that release tag (see [Releases](#releases)) |
 
 The same settings as below apply (for example `-e ASPNETCORE_ENVIRONMENT=Development` for the Scalar page). To have Docker Compose use the published image instead of building one, replace `build: .` with `image: ghcr.io/pankaj60142/demo:latest` in `compose.yaml`.
 
@@ -464,31 +464,25 @@ docker run --rm -p 8080:8080 \
 
 ## Releases
 
-Releases are Git tags named after the day they're made: **`V<week>.<day>.<year>`**, for example `V51.4.2026`.
+Releases are Git tags named after the day they're made: **`V<year>.<month>.<day>`**, without leading zeros. For example, `V2026.12.12` is 12 December 2026 and `V2027.1.5` is 5 January 2027.
 
-- **week**: the week of the year. Weeks start on Sunday, and week 1 is the week that contains 1 January (so it can start in December).
-- **day**: the day of the week, from Sunday = 1 to Saturday = 7.
-- **year**: the four-digit year.
-
-So `V51.4.2026` is Wednesday 16 December 2026, and `V1.5.2026` is Thursday 1 January 2026.
-
-To make today's release tag from `master` and push it (bash with GNU `date`, for example Linux or Git Bash):
+To make today's release tag from `master` and push it:
 
 ```bash
+# bash (Linux, macOS, Git Bash)
 git switch master && git pull
-doy=$(date +%-j); jan1=$(date -d "$(date +%Y)-01-01" +%w)
-tag="V$(( (doy + jan1 - 1) / 7 + 1 )).$(( $(date +%w) + 1 )).$(date +%Y)"
+tag="V$(date +%Y).$(( 10#$(date +%m) )).$(( 10#$(date +%d) ))"
 git tag -a "$tag" -m "$tag" && git push origin "$tag"
 ```
 
-Or in PowerShell:
-
 ```powershell
+# PowerShell
 git switch master; git pull
-$d = Get-Date; $jan1 = Get-Date -Year $d.Year -Month 1 -Day 1
-$tag = "V{0}.{1}.{2}" -f ([math]::Floor(($d.DayOfYear + [int]$jan1.DayOfWeek - 1) / 7) + 1), ([int]$d.DayOfWeek + 1), $d.Year
+$tag = "V{0:yyyy}.{0:%M}.{0:%d}" -f (Get-Date)
 git tag -a $tag -m $tag; git push origin $tag
 ```
+
+For a second release on the same day, add a number: `V2026.12.12.2`.
 
 Pushing the tag runs CI, which publishes the Docker image as `ghcr.io/pankaj60142/demo:<tag>` once the tests pass. You can then add release notes to the tag under **Releases** on GitHub.
 

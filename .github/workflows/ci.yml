@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [master]
-    # Release tags: V<week>.<day>.<year>, for example V51.4.2026 (see README, "Releases").
+    # Release tags: V<year>.<month>.<day>, for example V2026.12.12 (see README, "Releases").
     tags: ["V*", "v*"]
   pull_request:
   workflow_dispatch:
@@ -132,7 +132,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           # latest on master, sha-<commit> always, and a release tag under its own name
-          # (for example V51.4.2026).
+          # (for example V2026.12.12).
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha
