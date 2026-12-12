@@ -40,17 +40,24 @@ namespace Demo.Tests
         // Runs the app in SQL Server mode. The connection strings come from configuration,
         // not appsettings.json (which points at localhost\SQLEXPRESS), so Log rows only
         // appear if log4net uses the app's settings too.
-        private static WebApplicationFactory<Program> CreateFactory(string apiDatabase = "Demo") =>
+        private static WebApplicationFactory<Program> CreateFactory(string apiDatabase = "Demo", double flushSeconds = 1) =>
             new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Production");
                 builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string>
                 {
                     ["Database:Provider"] = "SqlServer",
-                    ["ConnectionStrings:DemoConnection"] = SqlServerDatabase.ConnectionString(apiDatabase),
+                    ["ConnectionStrings:DemoConnection"] = apiDatabase == "Demo"
+                        ? SqlServerDatabase.ConnectionString(apiDatabase)
+                        // A deliberately missing database: skip SqlClient's 10-second connection retry.
+                        : SqlServerDatabase.ConnectionString(apiDatabase) + "ConnectRetryCount=0;",
                     ["ConnectionStrings:log4net"] = SqlServerDatabase.ConnectionString("Demo"),
+                    ["Log4Net:FlushIntervalSeconds"] = flushSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 }));
             });
+
+        private static int LogRows(string where = "1 = 1") =>
+            SqlServerDatabase.Scalar<int>($"SELECT COUNT(*) FROM [Log] WHERE {where}");
 
         private static async Task<T> WaitForAsync<T>(Func<T> read, Func<T, bool> done)
         {
@@ -163,6 +170,71 @@ namespace Demo.Tests
             Assert.NotNull(exception);
             Assert.Contains("SqlException", exception);
             Assert.Contains("NoSuchDatabase", exception);
+        }
+
+        // Batching (see Log4Net.config): entries wait in memory until an error, a full buffer,
+        // the timer (Log4Net:FlushIntervalSeconds) or shutdown writes them.
+
+        [Fact]
+        public async Task Logging_BatchesEntriesUntilShutdown()
+        {
+            RequireSqlServer();
+            var factory = CreateFactory(flushSeconds: 3600); // no timer flush during the test
+            var client = factory.CreateClient();
+
+            for (var i = 0; i < 3; i++)
+            {
+                await client.GetAsync("/Account/GetAllAccounts", Ct);
+            }
+            await Task.Delay(500, Ct);
+            Assert.Equal(0, LogRows()); // 6 entries waiting in the buffer
+
+            await factory.DisposeAsync(); // stopping the app flushes them
+            Assert.Equal(6, LogRows("[Level] = 'INFO'"));
+        }
+
+        [Fact]
+        public async Task Logging_TimerWritesWaitingEntries()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory(flushSeconds: 1);
+            var client = factory.CreateClient();
+
+            await client.GetAsync("/Account/GetAllAccounts", Ct);
+
+            var rows = await WaitForAsync(() => LogRows(), count => count >= 2);
+            Assert.Equal(2, rows); // written by the timer, while the app keeps running
+        }
+
+        [Fact]
+        public async Task Logging_ErrorWritesImmediatelyWithEntriesBeforeIt()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory(apiDatabase: "NoSuchDatabase", flushSeconds: 3600);
+            var client = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.InternalServerError, (await client.GetAsync("/Account/GetAllAccounts", Ct)).StatusCode);
+
+            // No timer and no shutdown: the ERROR entry triggers the write, and the INFO entry
+            // logged before it goes in the same batch.
+            Assert.Equal(1, LogRows("[Level] = 'ERROR'"));
+            Assert.Equal(1, LogRows("[Level] = 'INFO' AND [Message] = 'Get All Accounts Action start'"));
+        }
+
+        [Fact]
+        public async Task Logging_FullBufferIsWrittenWithoutWaiting()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory(flushSeconds: 3600);
+            var client = factory.CreateClient();
+
+            // 26 requests log 52 entries; the buffer holds 50, so the 51st entry sends a batch.
+            for (var i = 0; i < 26; i++)
+            {
+                await client.GetAsync("/Account/GetAllAccounts", Ct);
+            }
+
+            Assert.InRange(LogRows(), 50, 51);
         }
     }
 }

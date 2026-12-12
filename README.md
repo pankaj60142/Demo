@@ -34,6 +34,7 @@ Demo.postman_collection.json    # Postman requests and tests for every endpoint
 Demo/
   Program.cs                         # App startup: services, logging, endpoints
   Log4NetSetup.cs                    # Loads Log4Net.config once at startup
+  Log4NetFlushService.cs             # Writes batched Log table entries on a timer and at shutdown
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
   Controllers/AccountController.cs   # API endpoints
@@ -360,6 +361,14 @@ docker run --rm -p 8080:8080 \
 Every action writes start/finish messages, and any errors, to the `Log` table through log4net (`Demo/Log4Net.config`). For errors, the `Exception` column holds the full exception and stack trace; for other entries it's `NULL`.
 
 log4net uses the `ConnectionStrings:log4net` setting, so it can be changed the same ways as the API's own connection string (in `appsettings.json` or with the `ConnectionStrings__log4net` environment variable).
+
+Entries are written to the `Log` table **in batches**, one connection and transaction per batch instead of one per entry. Waiting entries are written:
+- **straight away** when an `ERROR` is logged, together with anything waiting before it;
+- when **50** are waiting (`bufferSize` in `Log4Net.config`);
+- every **5 seconds** (the `Log4Net:FlushIntervalSeconds` setting);
+- when the app **shuts down** normally (for example `Ctrl+C` or `docker stop`).
+
+So a non-error entry can take up to 5 seconds to appear in the table. If the process is killed without a normal shutdown, up to 5 seconds of non-error entries can be lost. Errors are never held back. To write every entry straight away instead, set `bufferSize` to `1`.
 
 To see recent entries, run:
 
