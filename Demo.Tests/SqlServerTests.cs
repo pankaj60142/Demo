@@ -44,6 +44,7 @@ namespace Demo.Tests
             new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Production");
+                builder.UseTestApiKey();
                 builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string>
                 {
                     ["Database:Provider"] = "SqlServer",
@@ -85,7 +86,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             var all = await client.GetFromJsonAsync<List<Account>>("/Account/GetAllAccounts", Ct);
             Assert.Equal(new[] { "TST001", "TST002", "TST003" }, all.Select(a => a.Snam));
@@ -108,7 +109,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             var all = await client.GetFromJsonAsync<List<Account>>("/accounts", Ct);
             Assert.Equal(new[] { "TST001", "TST002", "TST003" }, all.Select(a => a.Snam));
@@ -138,7 +139,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             var created = await client.PostAsJsonAsync("/accounts", new { accountName = " Brave ", snam = " TST004 " }, Ct);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -218,7 +219,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             Assert.Equal(HttpStatusCode.OK, (await client.PutAsync("/Account/UpdateAccount?newAccountName=HAPPY&snam=TST001", null, Ct)).StatusCode);
             Assert.Equal("HAPPY", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
@@ -229,7 +230,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             var longest = new string('a', Account.AccountNameMaxLength);
             Assert.Equal(HttpStatusCode.OK, (await client.PutAsync($"/Account/UpdateAccount?newAccountName={longest}&snam=TST001", null, Ct)).StatusCode);
@@ -247,13 +248,13 @@ namespace Demo.Tests
 
             using (var factory = CreateFactory())
             {
-                var healthy = await factory.CreateClient().GetAsync("/health", Ct);
+                var healthy = await factory.CreateClientWithApiKey().GetAsync("/health", Ct);
                 Assert.Equal(HttpStatusCode.OK, healthy.StatusCode);
             }
 
             using (var factory = CreateFactory(apiDatabase: "NoSuchDatabase"))
             {
-                var unhealthy = await factory.CreateClient().GetAsync("/health", Ct);
+                var unhealthy = await factory.CreateClientWithApiKey().GetAsync("/health", Ct);
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, unhealthy.StatusCode);
             }
         }
@@ -263,7 +264,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             await client.GetAsync("/Account/GetAllAccounts", Ct);
 
@@ -280,7 +281,7 @@ namespace Demo.Tests
             RequireSqlServer();
             // The API points at a database that doesn't exist; log4net still logs to Demo.
             using var factory = CreateFactory(apiDatabase: "NoSuchDatabase");
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             var response = await client.GetAsync("/Account/GetAllAccounts", Ct);
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
@@ -301,7 +302,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             var factory = CreateFactory(flushSeconds: 3600); // no timer flush during the test
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             for (var i = 0; i < 3; i++)
             {
@@ -319,7 +320,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory(flushSeconds: 1);
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             await client.GetAsync("/Account/GetAllAccounts", Ct);
 
@@ -332,7 +333,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory(apiDatabase: "NoSuchDatabase", flushSeconds: 3600);
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             Assert.Equal(HttpStatusCode.InternalServerError, (await client.GetAsync("/Account/GetAllAccounts", Ct)).StatusCode);
 
@@ -347,7 +348,7 @@ namespace Demo.Tests
         {
             RequireSqlServer();
             using var factory = CreateFactory(flushSeconds: 3600);
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             // 26 requests log 52 entries; the buffer holds 50, so the 51st entry sends a batch.
             for (var i = 0; i < 26; i++)

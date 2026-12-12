@@ -1,0 +1,180 @@
+using Demo.Services.Repository;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Demo.Tests
+{
+    // Endpoints that change accounts need a key from Authentication:ApiKeys in X-Api-Key;
+    // the rest stay open.
+    public class ApiKeyAuthenticationTests
+    {
+        private static CancellationToken Ct => TestContext.Current.CancellationToken;
+        private readonly FakeAccountRepository _repository = new();
+
+        // keys: the configured Authentication:ApiKeys values (none when empty).
+        private WebApplicationFactory<Program> CreateFactory(params string[] keys) =>
+            new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(
+                    keys.Select((key, i) => new KeyValuePair<string, string>($"Authentication:ApiKeys:{i}", key))
+                        // So /health doesn't look for SQL Server; the accounts come from the fake below.
+                        .Append(new KeyValuePair<string, string>("Database:Provider", "InMemory"))));
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IAccountRepository>();
+                    services.AddSingleton<IAccountRepository>(_repository);
+                });
+            });
+
+        public static TheoryData<string, string> WriteRequests => new()
+        {
+            { "POST", "/accounts" },
+            { "PATCH", "/accounts/by-snam/TST001" },
+            { "DELETE", "/accounts/by-snam/TST001" },
+            { "PUT", "/Account/UpdateAccount?newAccountName=Joyful&snam=TST001" },
+        };
+
+        private static HttpRequestMessage Request(string method, string url, string apiKey = null)
+        {
+            var request = new HttpRequestMessage(new HttpMethod(method), url);
+            if (method is "POST" or "PATCH")
+            {
+                request.Content = JsonContent.Create(new { accountName = "Joyful", snam = "TST004" });
+            }
+            if (apiKey is not null)
+            {
+                request.Headers.Add("X-Api-Key", apiKey);
+            }
+            return request;
+        }
+
+        private void AssertNothingChanged()
+        {
+            Assert.Equal(new[] { "Happy", "Lucky", "Good" }, _repository.Accounts.Select(a => a.AccountName));
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Theory]
+        [MemberData(nameof(WriteRequests))]
+        public async Task Write_WithoutKey_Returns401AndChangesNothing(string method, string url)
+        {
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().SendAsync(Request(method, url), Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            Assert.Equal("ApiKey header=\"X-Api-Key\"", response.Headers.WwwAuthenticate.ToString());
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType.MediaType);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("API key required.", doc.RootElement.GetProperty("title").GetString());
+            AssertNothingChanged();
+        }
+
+        [Theory]
+        [MemberData(nameof(WriteRequests))]
+        public async Task Write_WithWrongKey_Returns401AndChangesNothing(string method, string url)
+        {
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().SendAsync(Request(method, url, "key-two"), Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("Unknown API key.", doc.RootElement.GetProperty("title").GetString());
+            AssertNothingChanged();
+        }
+
+        [Theory]
+        [InlineData("KEY-ONE")]       // keys are case-sensitive
+        [InlineData("key-on")]        // a prefix isn't enough
+        [InlineData("key-one-extra")]
+        [InlineData("")]
+        public async Task Write_WithAlmostRightKey_Returns401(string key)
+        {
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().SendAsync(Request("DELETE", "/accounts/by-snam/TST001", key), Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            AssertNothingChanged();
+        }
+
+        [Theory]
+        [InlineData("key-one")]
+        [InlineData("key-two")]
+        public async Task Write_WithAnyConfiguredKey_Works(string key)
+        {
+            using var factory = CreateFactory("key-one", "key-two");
+
+            var response = await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", key), Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Joyful", _repository.Accounts[0].AccountName);
+        }
+
+        [Theory]
+        [MemberData(nameof(WriteRequests))]
+        public async Task Write_WhenNoKeysAreConfigured_IsRefused(string method, string url)
+        {
+            // No keys (or only blank ones) means nobody can change accounts, rather than everybody.
+            using var factory = CreateFactory("", "  ");
+
+            var response = await factory.CreateClient().SendAsync(Request(method, url, ""), Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            AssertNothingChanged();
+        }
+
+        [Fact]
+        public async Task Write_WithoutKey_IsRefusedBeforeValidation()
+        {
+            // An invalid body from an unauthenticated client gets 401, not a 400 describing the rules.
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().PostAsJsonAsync("/accounts", new { accountName = "", snam = "" }, Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        }
+
+        [Theory]
+        [InlineData("/accounts")]
+        [InlineData("/accounts/1")]
+        [InlineData("/accounts/by-snam/TST001")]
+        [InlineData("/accounts/search?term=Happy")]
+        [InlineData("/Account/GetAllAccounts")]
+        [InlineData("/Account/GetAccount?searchParameter=Happy")]
+        [InlineData("/health")]
+        public async Task Reads_NeedNoKey(string url)
+        {
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().GetAsync(url, Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task Reads_WithWrongKey_StillWork()
+        {
+            // A wrong key only matters where a key is needed.
+            using var factory = CreateFactory("key-one");
+            var client = factory.CreateClient();
+            client.DefaultRequestHeaders.Add("X-Api-Key", "nope");
+
+            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/accounts", Ct)).StatusCode);
+        }
+    }
+}
