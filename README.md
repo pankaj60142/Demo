@@ -417,7 +417,7 @@ docker run --rm -p 8080:8080 ghcr.io/pankaj60142/demo:latest
 |---|---|
 | `latest` | The newest commit on `master` |
 | `sha-<commit>` | A specific commit, for example `sha-1a2b3c4` |
-| `1.2.3`, `1.2` | A release, when a Git tag like `v1.2.3` is pushed |
+| `V2026.12.12` | A release: the image built from that release tag (see [Releases](#releases)) |
 
 The same settings as below apply (for example `-e ASPNETCORE_ENVIRONMENT=Development` for the Scalar page). To have Docker Compose use the published image instead of building one, replace `build: .` with `image: ghcr.io/pankaj60142/demo:latest` in `compose.yaml`.
 
@@ -461,6 +461,30 @@ docker run --rm -p 8080:8080 \
 ```
 
 `ConnectionStrings__log4net` is the connection log4net uses to write to the `Log` table.
+
+## Releases
+
+Releases are Git tags named after the day they're made: **`V<year>.<month>.<day>`**, without leading zeros. For example, `V2026.12.12` is 12 December 2026 and `V2027.1.5` is 5 January 2027.
+
+To make today's release tag from `master` and push it:
+
+```bash
+# bash (Linux, macOS, Git Bash)
+git switch master && git pull
+tag="V$(date +%Y).$(( 10#$(date +%m) )).$(( 10#$(date +%d) ))"
+git tag -a "$tag" -m "$tag" && git push origin "$tag"
+```
+
+```powershell
+# PowerShell
+git switch master; git pull
+$tag = "V{0:yyyy}.{0:%M}.{0:%d}" -f (Get-Date)
+git tag -a $tag -m $tag; git push origin $tag
+```
+
+For a second release on the same day, add a number: `V2026.12.12.2`.
+
+Pushing the tag runs CI, which publishes the Docker image as `ghcr.io/pankaj60142/demo:<tag>` once the tests pass. You can then add release notes to the tag under **Releases** on GitHub.
 
 ## Logging
 
