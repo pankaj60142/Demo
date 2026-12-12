@@ -2,7 +2,7 @@
 #
 #   docker compose up --build
 #
-# Then open http://localhost:8080/scalar (or /health, /Account/GetAllAccounts).
+# Then open http://localhost:8080/scalar (or /health, /accounts).
 # Stop with Ctrl+C; "docker compose down" removes the containers, "down -v" also deletes the database.
 #
 # The sa password below is a local-development default. Set SA_PASSWORD (for example in a

@@ -2,6 +2,10 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework> 
+    <!-- Lets the built-in OpenAPI support use the /// comments on endpoints as descriptions. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- ...without requiring a comment on every public type (CS1591). -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

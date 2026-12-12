@@ -42,6 +42,12 @@ namespace Demo.Services.Repository
            });
         }
 
+        public async ValueTask<Account> GetAccountById(int accountId)
+        {
+            return await WithConnection(async conn =>
+                await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountById, new { AccountID = accountId }));
+        }
+
         public async ValueTask<Account> GetAccountBySnam(string snam)
         {
             return await WithConnection(async conn =>

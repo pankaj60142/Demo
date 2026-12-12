@@ -39,6 +39,14 @@ namespace Demo.Services.Repository
             }
         }
 
+        public ValueTask<Account> GetAccountById(int accountId)
+        {
+            lock (_lock)
+            {
+                return ValueTask.FromResult(Copy(_accounts.FirstOrDefault(a => a.AccountID == accountId)));
+            }
+        }
+
         public ValueTask<Account> GetAccountBySnam(string snam)
         {
             lock (_lock)
@@ -51,7 +59,7 @@ namespace Demo.Services.Repository
         {
             lock (_lock)
             {
-                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && !IgnoreCase.Equals(a.AccountName, newAccountName)))
+                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam)))
                 {
                     account.AccountName = newAccountName;
                 }

@@ -32,8 +32,23 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
             Assert.Equal("Demo", doc.RootElement.GetProperty("info").GetProperty("title").GetString());
-            var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
-            Assert.Equal(new[] { "/Account/GetAllAccounts", "/Account/GetAccount", "/Account/UpdateAccount" }, paths);
+            var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).OrderBy(p => p, System.StringComparer.Ordinal).ToList();
+            Assert.Equal(new[]
+            {
+                "/Account/GetAccount", "/Account/GetAllAccounts", "/Account/UpdateAccount",
+                "/accounts", "/accounts/by-snam/{snam}", "/accounts/search", "/accounts/{id}",
+            }, paths);
+
+            // The old endpoints are marked deprecated; the new ones aren't.
+            foreach (var path in doc.RootElement.GetProperty("paths").EnumerateObject())
+            {
+                foreach (var operation in path.Value.EnumerateObject())
+                {
+                    var deprecated = operation.Value.TryGetProperty("deprecated", out var d) && d.GetBoolean();
+                    Assert.Equal(path.Name.StartsWith("/Account/"), deprecated);
+                    Assert.False(string.IsNullOrEmpty(operation.Value.GetProperty("summary").GetString()));
+                }
+            }
 
             var update = doc.RootElement.GetProperty("paths").GetProperty("/Account/UpdateAccount").GetProperty("put");
             var statusCodes = update.GetProperty("responses").EnumerateObject().Select(r => r.Name);

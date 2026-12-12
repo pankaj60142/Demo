@@ -9,6 +9,7 @@ namespace Demo.Services.Repository
     {
         Task<IEnumerable<Account>> GetAllAccounts();
         ValueTask<Account> GetAccount(string searchInput);
+        ValueTask<Account> GetAccountById(int accountId);
         ValueTask<Account> GetAccountBySnam(string snam);
         Task UpdateAccountNameBySnam(string newAccountName, string snam);
     }

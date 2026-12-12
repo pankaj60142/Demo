@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "c261ce0e-53ee-54f8-8f08-c713941d62af",
 		"name": "Demo",
-		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). The update requests change TST001's name and then set it back, so the collection can be run again.",
+		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). Each Update folder changes TST001's name and then sets it back, so the collection can be run again.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"variable": [
@@ -47,479 +47,1007 @@
 			]
 		},
 		{
-			"name": "Read",
+			"name": "Accounts",
+			"description": "The current API.",
 			"item": [
 				{
-					"name": "Get all accounts",
-					"event": [
+					"name": "Read",
+					"item": [
 						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Returns the three sample accounts\", () => {",
-									"    const snams = pm.response.json().map(a => a.snam);",
-									"    pm.expect(snams).to.include.members([\"TST001\", \"TST002\", \"TST003\"]);",
-									"});"
-								]
+							"name": "List accounts",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns the three sample accounts\", () => pm.expect(pm.response.json().map(a => a.snam)).to.eql([\"TST001\", \"TST002\", \"TST003\"]));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account by ID",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns account 3\", () => pm.expect(pm.response.json()).to.eql({ accountID: 3, accountName: \"Good\", snam: \"TST003\" }));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/3",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"3"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account by ID - unknown (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/99",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"99"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account by Snam (any case)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns account 2\", () => pm.expect(pm.response.json().accountID).to.eql(2));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/tst002",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"tst002"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account by Snam - unknown (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/NOPE",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"NOPE"
+									]
+								}
+							}
+						},
+						{
+							"name": "Search by name",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Finds Lucky\", () => pm.expect(pm.response.json().snam).to.eql(\"TST002\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/search?term=lucky",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"search"
+									],
+									"query": [
+										{
+											"key": "term",
+											"value": "lucky"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Search - empty term (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Says term is required\", () => pm.expect(pm.response.json().errors.term).to.eql([\"term is required.\"]));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/search?term=",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"search"
+									],
+									"query": [
+										{
+											"key": "term",
+											"value": ""
+										}
+									]
+								}
 							}
 						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAllAccounts",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAllAccounts"
-							]
-						}
-					}
+					]
 				},
 				{
-					"name": "Get account by ID",
-					"event": [
+					"name": "Update",
+					"item": [
 						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Finds account 3\", () => pm.expect(pm.response.json().accountID).to.eql(3));"
-								]
+							"name": "Rename account",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns the renamed account\", () => pm.expect(pm.response.json()).to.eql({ accountID: 1, accountName: \"Joyful\", snam: \"TST001\" }));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename - change only the case",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Saves the new case\", () => pm.expect(pm.response.json().accountName).to.eql(\"JOYFUL\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"JOYFUL\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Check the new name",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Name is JOYFUL\", () => pm.expect(pm.response.json().accountName).to.eql(\"JOYFUL\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/1",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"1"
+									]
+								}
+							}
+						},
+						{
+							"name": "Rename - unknown Snam (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/NOPE",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"NOPE"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename - empty name (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Says the name is required\", () => pm.expect(pm.response.json().errors.accountName).to.eql([\"accountName is required.\"]));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"  \"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename - name too long (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Says the name is too long\", () => pm.expect(pm.response.json().errors.accountName).to.eql([\"accountName must be 240 characters or fewer.\"]));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Set the name back to Happy",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Name is Happy again\", () => pm.expect(pm.response.json().accountName).to.eql(\"Happy\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Happy\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
 							}
 						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=3",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": "3"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Get account by name (any case)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Finds Lucky\", () => pm.expect(pm.response.json().snam).to.eql(\"TST002\"));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=lucky",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": "lucky"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Get account by Snam",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Finds TST001\", () => pm.expect(pm.response.json().accountID).to.eql(1));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=TST001",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": "TST001"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Get account - no match (404)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=Nobody",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": "Nobody"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Get account - empty search (400)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": ""
-								}
-							]
-						}
-					}
+					]
 				}
 			]
 		},
 		{
-			"name": "Update",
+			"name": "Account (deprecated)",
+			"description": "The original /Account endpoints. They still work, but new clients should use the Accounts requests.",
 			"item": [
 				{
-					"name": "Update account name",
-					"event": [
+					"name": "Read",
+					"item": [
 						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=TST001",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
+							"name": "Get all accounts",
+							"event": [
 								{
-									"key": "newAccountName",
-									"value": "Joyful"
-								},
-								{
-									"key": "snam",
-									"value": "TST001"
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns the three sample accounts\", () => {",
+											"    const snams = pm.response.json().map(a => a.snam);",
+											"    pm.expect(snams).to.include.members([\"TST001\", \"TST002\", \"TST003\"]);",
+											"});"
+										]
+									}
 								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Check the new name",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Name is Joyful\", () => pm.expect(pm.response.json().accountName).to.eql(\"Joyful\"));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=TST001",
-							"host": [
-								"{{baseUrl}}"
 							],
-							"path": [
-								"Account",
-								"GetAccount"
-							],
-							"query": [
-								{
-									"key": "searchParameter",
-									"value": "TST001"
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAllAccounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAllAccounts"
+									]
 								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Update with the same name (204)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
-								]
 							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=TST001",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
-								{
-									"key": "newAccountName",
-									"value": "Joyful"
-								},
-								{
-									"key": "snam",
-									"value": "TST001"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Update - unknown Snam (404)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=NOPE",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
-								{
-									"key": "newAccountName",
-									"value": "Joyful"
-								},
-								{
-									"key": "snam",
-									"value": "NOPE"
-								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Update - name too long (400)",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
-									"pm.test(\"Explains the limit\", () => pm.expect(pm.response.json().detail).to.include(\"240 characters\"));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&snam=TST001",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
-								{
-									"key": "newAccountName",
-									"value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-								},
-								{
-									"key": "snam",
-									"value": "TST001"
-								}
-							]
 						},
-						"description": "A 241-character name; AccountName holds at most 240."
-					}
-				},
-				{
-					"name": "Update - missing Snam (400)",
-					"event": [
 						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful",
-							"host": [
-								"{{baseUrl}}"
-							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
+							"name": "Get account by ID",
+							"event": [
 								{
-									"key": "newAccountName",
-									"value": "Joyful"
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Finds account 3\", () => pm.expect(pm.response.json().accountID).to.eql(3));"
+										]
+									}
 								}
-							]
-						}
-					}
-				},
-				{
-					"name": "Set the name back to Happy",
-					"event": [
-						{
-							"listen": "test",
-							"script": {
-								"type": "text/javascript",
-								"exec": [
-									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
-								]
-							}
-						}
-					],
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"url": {
-							"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Happy&snam=TST001",
-							"host": [
-								"{{baseUrl}}"
 							],
-							"path": [
-								"Account",
-								"UpdateAccount"
-							],
-							"query": [
-								{
-									"key": "newAccountName",
-									"value": "Happy"
-								},
-								{
-									"key": "snam",
-									"value": "TST001"
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=3",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": "3"
+										}
+									]
 								}
-							]
+							}
 						},
-						"description": "Restores the sample data so the collection can be run again."
-					}
+						{
+							"name": "Get account by name (any case)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Finds Lucky\", () => pm.expect(pm.response.json().snam).to.eql(\"TST002\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=lucky",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": "lucky"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account by Snam",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Finds TST001\", () => pm.expect(pm.response.json().accountID).to.eql(1));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": "TST001"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account - no match (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=Nobody",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": "Nobody"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Get account - empty search (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": ""
+										}
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Update",
+					"item": [
+						{
+							"name": "Update account name",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "Joyful"
+										},
+										{
+											"key": "snam",
+											"value": "TST001"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Check the new name",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Name is Joyful\", () => pm.expect(pm.response.json().accountName).to.eql(\"Joyful\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/GetAccount?searchParameter=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"GetAccount"
+									],
+									"query": [
+										{
+											"key": "searchParameter",
+											"value": "TST001"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Update with the same name (204)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "Joyful"
+										},
+										{
+											"key": "snam",
+											"value": "TST001"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Update - unknown Snam (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful&snam=NOPE",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "Joyful"
+										},
+										{
+											"key": "snam",
+											"value": "NOPE"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Update - name too long (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Explains the limit\", () => pm.expect(pm.response.json().detail).to.include(\"240 characters\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&snam=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+										},
+										{
+											"key": "snam",
+											"value": "TST001"
+										}
+									]
+								},
+								"description": "A 241-character name; AccountName holds at most 240."
+							}
+						},
+						{
+							"name": "Update - missing Snam (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Joyful",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "Joyful"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Set the name back to Happy",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PUT",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/Account/UpdateAccount?newAccountName=Happy&snam=TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"Account",
+										"UpdateAccount"
+									],
+									"query": [
+										{
+											"key": "newAccountName",
+											"value": "Happy"
+										},
+										{
+											"key": "snam",
+											"value": "TST001"
+										}
+									]
+								},
+								"description": "Restores the sample data so the collection can be run again."
+							}
+						}
+					]
 				}
 			]
 		}

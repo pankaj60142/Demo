@@ -1,6 +1,6 @@
 # Build:  docker build -t demo-api .
 # Run:    docker run --rm -p 8080:8080 demo-api
-# Then:   http://localhost:8080/Account/GetAllAccounts
+# Then:   http://localhost:8080/accounts
 #
 # The image uses the in-memory database by default. To use SQL Server instead, see the README.
 # Pre-built images (linux/amd64 and linux/arm64): ghcr.io/pankaj60142/demo
