@@ -338,3 +338,5 @@ ASALocalRun/
 
 # BeatPulse healthcheck temp database
 healthchecksdb
+# Local Docker Compose settings (may hold the SQL Server sa password)
+.env

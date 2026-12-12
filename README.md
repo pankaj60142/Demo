@@ -26,6 +26,7 @@ Create a Web API in .NET that does the following:
 ```
 Demo.sln
 Dockerfile                      # Container image (uses the in-memory database by default)
+compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
@@ -34,6 +35,7 @@ Demo/
   Program.cs                         # App startup: services, logging, endpoints
   Log4NetSetup.cs                    # Loads Log4Net.config once at startup
   DatabaseProvider.cs                # Reads the Database:Provider setting
+  DatabaseHealthCheck.cs             # Database check behind GET /health
   Controllers/AccountController.cs   # API endpoints
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
@@ -48,6 +50,8 @@ Demo.Tests/
   FakeAccountRepository.cs           # Test double used by AccountApiTests
   InMemory*Tests.cs                  # Tests for the in-memory database option
   OpenApiTests.cs                    # Tests for the OpenAPI description and Scalar page
+  HealthCheckTests.cs                # Tests for GET /health
+  SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
 ## Database
@@ -176,6 +180,10 @@ The base route is `/Account`.
 
 Inputs are trimmed of surrounding spaces. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
+### Health check
+
+`GET /health` returns `Healthy` (`200`) when the API can use its database, and `Unhealthy` (`503`) when it can't. With SQL Server, it connects and reads the `ACCOUNTS` table, so a missing database or table also shows as unhealthy. With the in-memory database, it's always healthy. It's available in every environment, for Docker, load balancers or uptime monitors.
+
 ### Examples
 
 ```http
@@ -234,11 +242,42 @@ DEMO_TEST_SQL_SERVER="Server=localhost,1433;User Id=sa;Password=<password>;Trust
 3. Runs the tests.
 4. Builds the Docker image.
 
-A second job, `sql-server-tests`, starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
+Two more jobs run alongside it:
+- `sql-server-tests` starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
+- `docker-compose` starts the Compose stack (below), waits until every service is healthy, and calls `/health` and `GetAllAccounts` through it.
 
 ### Dependency updates
 
 `.github/dependabot.yml` has Dependabot check weekly for updates to NuGet packages, GitHub Actions and the Docker base images, and open a pull request for each. Minor and patch NuGet updates are grouped into one pull request. CI runs on every one.
+
+## Running with Docker Compose (API + SQL Server)
+
+`compose.yaml` runs the API together with SQL Server 2025 Express, so you don't need SQL Server installed:
+
+```bash
+docker compose up --build
+```
+
+Then open `http://localhost:8080/scalar`, `http://localhost:8080/health` or `http://localhost:8080/Account/GetAllAccounts`.
+
+It starts three services:
+1. **sqlserver**: SQL Server 2025 Express. Its data is kept in the `sqldata` volume.
+2. **db-init**: the first time, runs `Demo DB Script.sql` to create the `Demo` database and sample rows, then exits. On later runs the database already exists and it does nothing.
+3. **api**: the API in SQL Server mode (and Development, so `/scalar` works), started once the database is ready. Docker marks it healthy when `/health` returns `200`.
+
+Useful commands:
+
+| Command | What it does |
+|---|---|
+| `docker compose up --build -d` | Start in the background |
+| `docker compose ps` | Show each service and its health |
+| `docker compose logs api` | Show the API's logs |
+| `docker compose down` | Stop and remove the containers (the database is kept) |
+| `docker compose down -v` | Also delete the database, so the next start recreates it from the script |
+
+To connect from your machine (for example with SSMS), use server `localhost,14333`, login `sa` and the password below. Port 14333 avoids clashing with a SQL Server already installed on 1433.
+
+The `sa` password defaults to `Local_Dev_Passw0rd_123`, for local development only. To use your own, create a `.env` file next to `compose.yaml` with `SA_PASSWORD=<your password>`. Set it before the first start, because SQL Server keeps the password it was created with in the `sqldata` volume.
 
 ## Running in Docker
 
