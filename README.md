@@ -37,18 +37,21 @@ Demo/
   Log4NetFlushService.cs             # Writes batched Log table entries on a timer and at shutdown
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
-  Controllers/AccountController.cs   # API endpoints
+  Controllers/AccountsController.cs  # API endpoints (/accounts)
+  Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
+  Models/UpdateAccountNameRequest.cs # Request body for renaming an account
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
   Services/Repository/               # Dapper repositories (BaseRepository opens the connection)
                                      # and InMemoryAccountRepository
   Services/Queries/DataContext.cs    # SQL queries
-  Services/Helper/Helper.cs          # Input trimming/validation
+  Services/AccountInput.cs           # Input trimming and length checks
   appsettings.json                   # Connection strings
   Log4Net.config                     # log4net configuration
 Demo.Tests/
-  AccountApiTests.cs                 # xUnit API tests for all three endpoints
-  FakeAccountRepository.cs           # Test double used by AccountApiTests
+  AccountsApiTests.cs                # xUnit API tests for the /accounts endpoints
+  AccountApiTests.cs                 # xUnit API tests for the original /Account endpoints
+  FakeAccountRepository.cs           # Test double used by the API tests
   InMemory*Tests.cs                  # Tests for the in-memory database option
   OpenApiTests.cs                    # Tests for the OpenAPI description and Scalar page
   HealthCheckTests.cs                # Tests for GET /health
@@ -171,15 +174,37 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 
 ## API endpoints
 
-The base route is `/Account`.
+### Accounts (current)
 
-| Method | Route                     | Query parameters               | Description |
-|--------|---------------------------|--------------------------------|-------------|
-| GET    | `/Account/GetAllAccounts` | none                           | Returns every account. |
-| GET    | `/Account/GetAccount`     | `searchParameter`              | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
-| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
+| Method | Route | Description |
+|--------|-------|-------------|
+| GET    | `/accounts` | Returns every account. |
+| GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. |
+| GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. |
+| GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
+| PATCH  | `/accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
 
-Inputs are trimmed of surrounding spaces. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
+A `400` from these endpoints is a [validation problem](https://www.rfc-editor.org/rfc/rfc9457) with an `errors` entry for each bad value, for example:
+
+```json
+{
+  "title": "One or more validation errors occurred.",
+  "status": 400,
+  "errors": { "accountName": ["accountName must be 240 characters or fewer."] }
+}
+```
+
+### Account (deprecated)
+
+The original endpoints still work exactly as before, so existing clients don't break. The OpenAPI description marks them as deprecated, and new clients should use the routes above.
+
+| Method | Route                     | Query parameters               | Replaced by | Description |
+|--------|---------------------------|--------------------------------|-------------|-------------|
+| GET    | `/Account/GetAllAccounts` | none                           | `GET /accounts` | Returns every account. |
+| GET    | `/Account/GetAccount`     | `searchParameter`              | `GET /accounts/search` | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
+| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
+
+On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
 ### Health check
 
@@ -188,7 +213,7 @@ Inputs are trimmed of surrounding spaces. If an unexpected error occurs (for exa
 ### Examples
 
 ```http
-GET https://localhost:44338/Account/GetAllAccounts
+GET https://localhost:44338/accounts
 ```
 
 ```json
@@ -200,13 +225,16 @@ GET https://localhost:44338/Account/GetAllAccounts
 ```
 
 ```http
-GET https://localhost:44338/Account/GetAccount?searchParameter=TST002
-GET https://localhost:44338/Account/GetAccount?searchParameter=3
-GET https://localhost:44338/Account/GetAccount?searchParameter=Happy
+GET https://localhost:44338/accounts/3
+GET https://localhost:44338/accounts/by-snam/TST002
+GET https://localhost:44338/accounts/search?term=Happy
 ```
 
 ```http
-PUT https://localhost:44338/Account/UpdateAccount?newAccountName=Joyful&snam=TST001
+PATCH https://localhost:44338/accounts/by-snam/TST001
+Content-Type: application/json
+
+{ "accountName": "Joyful" }
 ```
 
 ## Postman collection
@@ -223,7 +251,7 @@ PUT https://localhost:44338/Account/UpdateAccount?newAccountName=Joyful&snam=TST
    | Visual Studio (IIS Express) | `https://localhost:44338` |
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-The API must start from the sample data (Happy, Lucky, Good). The **Update** folder changes TST001's name and then sets it back to Happy, so you can run the collection repeatedly.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, so you can run the collection repeatedly.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 
@@ -282,7 +310,7 @@ When those three jobs pass, `docker-image` builds the Docker image for `linux/am
 docker compose up --build
 ```
 
-Then open `http://localhost:8080/scalar`, `http://localhost:8080/health` or `http://localhost:8080/Account/GetAllAccounts`.
+Then open `http://localhost:8080/scalar`, `http://localhost:8080/health` or `http://localhost:8080/accounts`.
 
 It starts three services:
 1. **sqlserver**: SQL Server 2025 Express. Its data is kept in the `sqldata` volume.
@@ -330,7 +358,7 @@ docker build -t demo-api .
 docker run --rm -p 8080:8080 demo-api
 ```
 
-Then open `http://localhost:8080/Account/GetAllAccounts`.
+Then open `http://localhost:8080/accounts`.
 
 The container uses the **in-memory database** by default, so it works without SQL Server.
 

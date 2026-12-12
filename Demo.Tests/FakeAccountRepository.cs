@@ -29,21 +29,29 @@ namespace Demo.Tests
         {
             ThrowIfRequested();
             var match = Accounts.FirstOrDefault(a =>
-                a.AccountID.ToString() == searchInput || a.AccountName == searchInput || a.Snam == searchInput);
+                a.AccountID.ToString() == searchInput ||
+                string.Equals(a.AccountName, searchInput, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a.Snam, searchInput, StringComparison.OrdinalIgnoreCase));
             return ValueTask.FromResult(match);
+        }
+
+        public ValueTask<Account> GetAccountById(int accountId)
+        {
+            ThrowIfRequested();
+            return ValueTask.FromResult(Accounts.FirstOrDefault(a => a.AccountID == accountId));
         }
 
         public ValueTask<Account> GetAccountBySnam(string snam)
         {
             ThrowIfRequested();
-            return ValueTask.FromResult(Accounts.FirstOrDefault(a => a.Snam == snam));
+            return ValueTask.FromResult(Accounts.FirstOrDefault(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
         }
 
         public Task UpdateAccountNameBySnam(string newAccountName, string snam)
         {
             ThrowIfRequested();
             UpdateCalls++;
-            foreach (var account in Accounts.Where(a => a.Snam == snam))
+            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
             {
                 account.AccountName = newAccountName;
             }

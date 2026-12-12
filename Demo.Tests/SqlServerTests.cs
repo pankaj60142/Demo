@@ -104,6 +104,47 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task NewApi_ReadsAndUpdatesAccounts()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClient();
+
+            var all = await client.GetFromJsonAsync<List<Account>>("/accounts", Ct);
+            Assert.Equal(new[] { "TST001", "TST002", "TST003" }, all.Select(a => a.Snam));
+            Assert.Equal("Lucky", (await client.GetFromJsonAsync<Account>("/accounts/2", Ct)).AccountName);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/accounts/99", Ct)).StatusCode);
+            Assert.Equal(3, (await client.GetFromJsonAsync<Account>("/accounts/by-snam/tst003", Ct)).AccountID);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/accounts/by-snam/Lucky", Ct)).StatusCode);
+            Assert.Equal(2, (await client.GetFromJsonAsync<Account>("/accounts/search?term=lucky", Ct)).AccountID);
+
+            var updated = await client.PatchAsJsonAsync("/accounts/by-snam/TST001", new { accountName = "Joyful" }, Ct);
+            Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+            Assert.Equal("Joyful", (await updated.Content.ReadFromJsonAsync<Account>(Ct)).AccountName);
+            Assert.Equal("Joyful", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+
+            // The column ignores case, so this used to match nothing and silently change nothing.
+            Assert.Equal(HttpStatusCode.OK, (await client.PatchAsJsonAsync("/accounts/by-snam/TST001", new { accountName = "JOYFUL" }, Ct)).StatusCode);
+            Assert.Equal("JOYFUL", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+
+            var tooLong = new string('b', Account.AccountNameMaxLength + 1);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PatchAsJsonAsync("/accounts/by-snam/TST001", new { accountName = tooLong }, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync("/accounts/by-snam/NOPE", new { accountName = "x" }, Ct)).StatusCode);
+            Assert.Equal("JOYFUL", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+        }
+
+        [Fact]
+        public async Task OldApi_CaseOnlyRename_IsSaved()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.OK, (await client.PutAsync("/Account/UpdateAccount?newAccountName=HAPPY&snam=TST001", null, Ct)).StatusCode);
+            Assert.Equal("HAPPY", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+        }
+
+        [Fact]
         public async Task UpdateAccount_LengthLimitsMatchTheColumn()
         {
             RequireSqlServer();

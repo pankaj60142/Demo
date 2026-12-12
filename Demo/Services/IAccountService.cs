@@ -1,15 +1,25 @@
-﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 
 namespace Demo.Services.Services
 {
     public interface IAccountService
     {
-        public Task<IEnumerable<Account>> GetAllAccounts();
-        public ValueTask<Account> GetAccount(string searchInput);
-        public ValueTask<Account> GetAccountBySnam(string snam);
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam);
+        Task<IEnumerable<Account>> GetAllAccounts();
+        ValueTask<Account> GetAccount(string searchInput);
+        ValueTask<Account> GetAccountById(int accountId);
+        ValueTask<Account> GetAccountBySnam(string snam);
+        Task UpdateAccountNameBySnam(string newAccountName, string snam);
+        Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName);
     }
+
+    public enum UpdateOutcome
+    {
+        NotFound,
+        Unchanged,
+        Updated,
+    }
+
+    // Account is the account after the update (null when NotFound).
+    public record UpdateAccountNameResult(UpdateOutcome Outcome, Account Account);
 }

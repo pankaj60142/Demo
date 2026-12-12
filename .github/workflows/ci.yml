@@ -88,7 +88,7 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/health
           echo
-          curl --fail --silent --show-error http://localhost:8080/Account/GetAllAccounts | tee accounts.json
+          curl --fail --silent --show-error http://localhost:8080/accounts | tee accounts.json
           echo
           grep -q '"snam":"TST003"' accounts.json
 

@@ -1,4 +1,4 @@
-﻿using Demo.Services.Helper;
+using Demo.Services;
 using Demo.Services.Services;
 using log4net;
 using Microsoft.AspNetCore.Http;
@@ -11,22 +11,25 @@ using System.Threading.Tasks;
 
 namespace Demo.Controllers
 {
+    // The original endpoints, kept so existing callers keep working.
+    // New code should use /accounts (AccountsController).
     [ApiController]
     [Route("[Controller]")]
+    [Tags("Account (deprecated)")]
     public class AccountController : ControllerBase
     {
         private readonly IAccountService _accountService;
-        private readonly IHelper _helper;
         private static readonly ILog _log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
 
-        public AccountController(IAccountService accountService, IHelper helper)
+        public AccountController(IAccountService accountService)
         {
             _accountService = accountService;
-            _helper = helper;
         }
 
+        /// <summary>Deprecated: use GET /accounts.</summary>
         [HttpGet]
         [Route("GetAllAccounts")]
+        [Obsolete("Use GET /accounts.")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<IEnumerable<Account>>> GetAllAccounts()
@@ -45,15 +48,17 @@ namespace Demo.Controllers
             }
         }
 
+        /// <summary>Deprecated: use GET /accounts/search?term=…</summary>
         [HttpGet]
         [Route("GetAccount")]
+        [Obsolete("Use GET /accounts/search?term=...")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<Account>> GetAccount(string searchParameter)
         {
-            var search = _helper.ValidateInput(searchParameter);
+            var search = AccountInput.Clean(searchParameter);
             if (string.IsNullOrEmpty(search))
             {
                 return BadRequest();
@@ -77,8 +82,10 @@ namespace Demo.Controllers
             }
         }
 
+        /// <summary>Deprecated: use PATCH /accounts/by-snam/{snam}.</summary>
         [HttpPut]
         [Route("UpdateAccount")]
+        [Obsolete("Use PATCH /accounts/by-snam/{snam}.")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -86,53 +93,39 @@ namespace Demo.Controllers
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult> UpdateAccount(string newAccountName, string snam)
         {
-            var validNewAccountName = _helper.ValidateInput(newAccountName);
-            var validSnam = _helper.ValidateInput(snam);
+            var validNewAccountName = AccountInput.Clean(newAccountName);
+            var validSnam = AccountInput.Clean(snam);
             if (string.IsNullOrEmpty(validNewAccountName) || string.IsNullOrEmpty(validSnam))
             {
                 return BadRequest();
             }
 
             // Longer values don't fit the ACCOUNTS columns; SQL Server would reject them with an error.
-            if (validNewAccountName.Length > Account.AccountNameMaxLength)
+            var tooLong = AccountInput.CheckAccountName(validNewAccountName, nameof(newAccountName))
+                          ?? AccountInput.CheckSnam(validSnam, nameof(snam));
+            if (tooLong is not null)
             {
-                return TooLong(nameof(newAccountName), Account.AccountNameMaxLength);
-            }
-            if (validSnam.Length > Account.SnamMaxLength)
-            {
-                return TooLong(nameof(snam), Account.SnamMaxLength);
+                return Problem(statusCode: StatusCodes.Status400BadRequest, title: "Input too long.", detail: tooLong);
             }
 
             try
             {
-                var account = await _accountService.GetAccountBySnam(validSnam);
-                if (account is null)
-                {
-                    return NotFound();
-                }
-
-                // Nothing to change: the account already has this name.
-                if (string.Equals(_helper.ValidateInput(account.AccountName), validNewAccountName))
-                {
-                    return NoContent();
-                }
-
                 _log.Info("Update Account Action start");
-                await _accountService.UpdateAccountNameBySnam(validNewAccountName, validSnam);
+                var result = await _accountService.UpdateAccountName(validSnam, validNewAccountName);
                 _log.Info("Update Account Action finished");
 
-                return Ok();
+                return result.Outcome switch
+                {
+                    UpdateOutcome.NotFound => NotFound(),
+                    UpdateOutcome.Unchanged => NoContent(), // the account already has this name
+                    _ => Ok(),
+                };
             }
             catch (Exception ex)
             {
                 return ServerError(ex);
             }
         }
-
-        private ObjectResult TooLong(string parameter, int maxLength) =>
-            Problem(statusCode: StatusCodes.Status400BadRequest,
-                    title: "Input too long.",
-                    detail: $"{parameter} must be {maxLength} characters or fewer.");
 
         private ObjectResult ServerError(Exception ex)
         {

@@ -1,0 +1,263 @@
+using Demo.Services.Repository;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Demo.Tests
+{
+    // Tests for the new /accounts endpoints (AccountsController).
+    public class AccountsApiTests
+    {
+        private readonly FakeAccountRepository _repository = new();
+        private readonly HttpClient _client;
+        private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+        public AccountsApiTests()
+        {
+            var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IAccountRepository>();
+                    services.AddSingleton<IAccountRepository>(_repository);
+                });
+            });
+            _client = factory.CreateClient();
+        }
+
+        private Task<HttpResponseMessage> PatchName(string snam, object body) =>
+            _client.PatchAsJsonAsync($"/accounts/by-snam/{snam}", body, Ct);
+
+        private static async Task<Dictionary<string, string[]>> Errors(HttpResponseMessage response)
+        {
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            return doc.RootElement.GetProperty("errors").Deserialize<Dictionary<string, string[]>>();
+        }
+
+        // ---- GET /accounts ----
+
+        [Fact]
+        public async Task List_ReturnsEveryAccount()
+        {
+            var accounts = await _client.GetFromJsonAsync<List<Account>>("/accounts", Ct);
+
+            Assert.Equal(new[] { "TST001", "TST002", "TST003" }, accounts.Select(a => a.Snam));
+        }
+
+        // ---- GET /accounts/{id} ----
+
+        [Fact]
+        public async Task GetById_ReturnsThatAccount()
+        {
+            var account = await _client.GetFromJsonAsync<Account>("/accounts/2", Ct);
+
+            Assert.Equal("Lucky", account.AccountName);
+        }
+
+        [Fact]
+        public async Task GetById_Unknown_Returns404()
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/99", Ct)).StatusCode);
+        }
+
+        [Fact]
+        public async Task GetById_NotANumber_Returns404()
+        {
+            // "{id:int}" only matches numbers, so /accounts/abc is no route at all.
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/abc", Ct)).StatusCode);
+        }
+
+        // ---- GET /accounts/by-snam/{snam} ----
+
+        [Theory]
+        [InlineData("TST003")]
+        [InlineData("tst003")]
+        public async Task GetBySnam_ReturnsThatAccount_IgnoringCase(string snam)
+        {
+            var account = await _client.GetFromJsonAsync<Account>($"/accounts/by-snam/{snam}", Ct);
+
+            Assert.Equal(3, account.AccountID);
+        }
+
+        [Fact]
+        public async Task GetBySnam_MatchesOnlySnam()
+        {
+            // "Lucky" is a name, not a Snam.
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/by-snam/Lucky", Ct)).StatusCode);
+        }
+
+        [Fact]
+        public async Task GetBySnam_TooLong_Returns400()
+        {
+            var response = await _client.GetAsync($"/accounts/by-snam/{new string('S', 51)}", Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("snam must be 50 characters or fewer.", (await Errors(response))["snam"].Single());
+        }
+
+        // ---- GET /accounts/search?term= ----
+
+        [Theory]
+        [InlineData("2")]
+        [InlineData("lucky")]
+        [InlineData("TST002")]
+        [InlineData("%20TST002%20")]
+        public async Task Search_MatchesIdNameOrSnam(string term)
+        {
+            var account = await _client.GetFromJsonAsync<Account>($"/accounts/search?term={term}", Ct);
+
+            Assert.Equal(2, account.AccountID);
+        }
+
+        [Fact]
+        public async Task Search_NoMatch_Returns404()
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/search?term=Nobody", Ct)).StatusCode);
+        }
+
+        [Theory]
+        [InlineData("/accounts/search")]
+        [InlineData("/accounts/search?term=%20%20")]
+        public async Task Search_MissingTerm_Returns400WithError(string url)
+        {
+            var response = await _client.GetAsync(url, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("term is required.", (await Errors(response))["term"].Single());
+        }
+
+        // ---- PATCH /accounts/by-snam/{snam} ----
+
+        [Fact]
+        public async Task UpdateName_ChangesOnlyTheNameAndReturnsTheAccount()
+        {
+            var response = await PatchName("TST001", new { accountName = "  Joyful  " });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var account = await response.Content.ReadFromJsonAsync<Account>(Ct);
+            Assert.Equal((1, "Joyful", "TST001"), (account.AccountID, account.AccountName, account.Snam));
+            Assert.Equal("Joyful", _repository.Accounts.Single(a => a.AccountID == 1).AccountName);
+            Assert.Equal("Lucky", _repository.Accounts.Single(a => a.AccountID == 2).AccountName);
+        }
+
+        [Fact]
+        public async Task UpdateName_SameName_Returns200WithoutWriting()
+        {
+            var response = await PatchName("TST001", new { accountName = "Happy" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("Happy", (await response.Content.ReadFromJsonAsync<Account>(Ct)).AccountName);
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Fact]
+        public async Task UpdateName_CaseOnlyChange_IsSaved()
+        {
+            var response = await PatchName("tst001", new { accountName = "HAPPY" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("HAPPY", _repository.Accounts.Single(a => a.AccountID == 1).AccountName);
+        }
+
+        [Fact]
+        public async Task UpdateName_UnknownSnam_Returns404()
+        {
+            var response = await PatchName("NOPE", new { accountName = "Joyful" });
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Fact]
+        public async Task UpdateName_NameAtMaxLength_IsAccepted()
+        {
+            var name = new string('a', Account.AccountNameMaxLength);
+
+            Assert.Equal(HttpStatusCode.OK, (await PatchName("TST001", new { accountName = name })).StatusCode);
+            Assert.Equal(name, _repository.Accounts.Single(a => a.AccountID == 1).AccountName);
+        }
+
+        [Theory]
+        [InlineData(null, "accountName is required.")]
+        [InlineData("   ", "accountName is required.")]
+        [InlineData("TOO_LONG", "accountName must be 240 characters or fewer.")]
+        public async Task UpdateName_InvalidName_Returns400WithError(string name, string error)
+        {
+            if (name == "TOO_LONG")
+            {
+                name = new string('a', Account.AccountNameMaxLength + 1);
+            }
+
+            var response = await PatchName("TST001", new { accountName = name });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(error, (await Errors(response))["accountName"].Single());
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Fact]
+        public async Task UpdateName_InvalidNameAndSnam_ReportsBoth()
+        {
+            var response = await PatchName(new string('S', 51), new { accountName = "" });
+
+            var errors = await Errors(response);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(new[] { "accountName", "snam" }, errors.Keys.OrderBy(k => k));
+        }
+
+        [Fact]
+        public async Task UpdateName_NoBody_Returns400()
+        {
+            var content = new StringContent("", Encoding.UTF8, "application/json");
+
+            var response = await _client.PatchAsync("/accounts/by-snam/TST001", content, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(0, _repository.UpdateCalls);
+        }
+
+        [Fact]
+        public async Task UpdateName_NotJson_Returns415()
+        {
+            var content = new StringContent("accountName=Joyful", Encoding.UTF8, "application/x-www-form-urlencoded");
+
+            var response = await _client.PatchAsync("/accounts/by-snam/TST001", content, Ct);
+
+            Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        }
+
+        // ---- Errors ----
+
+        [Theory]
+        [InlineData("GET", "/accounts")]
+        [InlineData("GET", "/accounts/1")]
+        [InlineData("GET", "/accounts/by-snam/TST001")]
+        [InlineData("GET", "/accounts/search?term=1")]
+        [InlineData("PATCH", "/accounts/by-snam/TST001")]
+        public async Task DatabaseError_Returns500(string method, string url)
+        {
+            _repository.Throw = true;
+
+            var request = new HttpRequestMessage(new HttpMethod(method), url);
+            if (method == "PATCH")
+            {
+                request.Content = JsonContent.Create(new { accountName = "Joyful" });
+            }
+            var response = await _client.SendAsync(request, Ct);
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        }
+    }
+}

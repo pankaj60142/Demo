@@ -1,6 +1,5 @@
 using Demo;
 using Demo.Services;
-using Demo.Services.Helper;
 using Demo.Services.Queries;
 using Demo.Services.Repository;
 using Demo.Services.Services;
@@ -35,7 +34,6 @@ builder.Services.AddTransient<IAccountRepository>(services =>
     DatabaseProvider.IsInMemory(services.GetRequiredService<IConfiguration>()["Database:Provider"])
         ? services.GetRequiredService<InMemoryAccountRepository>()
         : ActivatorUtilities.CreateInstance<AccountRepository>(services));
-builder.Services.AddTransient<IHelper, Helper>();
 builder.Services.AddTransient<IAccountService, AccountService>();
 builder.Services.AddControllers();
 
