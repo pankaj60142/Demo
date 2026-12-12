@@ -1,38 +1,163 @@
 # Demo
-use any datatabase like SQL Server (SQL Server Express), or use in memory database.
 
-CREATE TABLE ACCOUNTS (
-                [AccountID] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
-                [AccountName] varchar(240) NULL,
-                [Snam] varchar(50) NULL
-)
-INSERT INTO ACCOUNTS (AccountName,Snam) VALUES ('Happy','TST001')
-INSERT INTO ACCOUNTS (AccountName,Snam) VALUES ('Lucky','TST002')
-INSERT INTO ACCOUNTS (AccountName,Snam) VALUES ('Good','TST003')
+A small ASP.NET Core Web API (targeting **.NET 10**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. Swagger UI is available when the app runs in Development.
 
-Create a Web API in .NET Core or .NET that will do the following:
+## The task
+
+Create a Web API in .NET that does the following:
+
 1. Show all ACCOUNTS
-2. Show an Account by AccountID, AccountName, Snam (Use the same code for this)
-3. Update AccountName for a Snam (don't update all the fields in ACCOUNTS, only update AccountName)
-4. Log Table:
-CREATE TABLE [dbo].[Log](
-	[Id] [int] IDENTITY(1,1) NOT NULL,
-	[Date] [datetime] NOT NULL,
-	[Thread] varchar(255) NOT NULL,
-	[Level] varchar(50) NOT NULL,
-	[Logger] varchar(255) NOT NULL,
-	[Message] varchar(4000) NOT NULL,
-	[Exception] varchar(2000) NULL
+2. Show an Account by AccountID, AccountName or Snam (using the same code for all three)
+3. Update AccountName for a Snam (update only AccountName, not every field in ACCOUNTS)
+4. Write logs to a Log table
+
+## Tech stack
+
+| Area          | Used                                         |
+|---------------|----------------------------------------------|
+| Framework     | ASP.NET Core Web API, .NET 10 (`net10.0`)    |
+| Data access   | Dapper + Microsoft.Data.SqlClient            |
+| Database      | SQL Server / SQL Server Express              |
+| Logging       | log4net with the ADO.NET appender (`Log` table) |
+| API docs      | Swashbuckle (Swagger UI)                     |
+
+## Project structure
+
+```
+Demo.sln
+Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables
+Demo.postman_collection.json    # Postman requests for every endpoint
+Demo/
+  Controllers/AccountController.cs   # API endpoints
+  Models/Account.cs                  # Account model
+  Services/AccountService.cs         # Business layer
+  Services/Repository/               # Dapper repositories (BaseRepository opens the connection)
+  Services/Queries/DataContext.cs    # SQL queries
+  Services/Helper/Helper.cs          # Input trimming/validation
+  appsettings.json                   # Connection strings
+  Log4Net.config                     # log4net configuration
+```
+
+## Database
+
+The API needs SQL Server. It doesn't have an in-memory database option.
+
+`Demo DB Script.sql` creates the `Demo` database with these tables:
+
+```sql
+CREATE TABLE [dbo].[ACCOUNTS] (
+    [AccountID]   [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [AccountName] varchar(240) NULL,
+    [Snam]        varchar(50)  NULL
+)
+
+CREATE TABLE [dbo].[Log] (
+    [Id]        [int] IDENTITY(1,1) NOT NULL,
+    [Date]      [datetime]    NOT NULL,
+    [Thread]    varchar(255)  NOT NULL,
+    [Level]     varchar(50)   NOT NULL,
+    [Logger]    varchar(255)  NOT NULL,
+    [Message]   varchar(4000) NOT NULL,
+    [Exception] varchar(2000) NULL
 ) ON [PRIMARY]
+```
 
-Steps to Run API
+The script doesn't add any data. To add sample rows, run:
 
-1. Download Visual Studio community Edition
-2. Download SQL Express
-3. Create New Database as "Demo" and create New Table "Accounts" by running Scripts attached
-4. Dowalod Zip file for Code
-5. Open .sln Solution File
-6. Compile and Run
-7. Download Postman
-8. Import Json and test
+```sql
+INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Happy', 'TST001')
+INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Lucky', 'TST002')
+INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Good',  'TST003')
+```
 
+> **Note:** the script also creates a database user `DemoUser` for a login with the same name, and it hardcodes the `.mdf`/`.ldf` file paths for an instance named `SQLEXPRESS02`. If the `DemoUser` login doesn't exist or your instance's data folder is different, edit or remove those lines first. Running only the two `CREATE TABLE` statements against an empty `Demo` database also works.
+
+## Configuration
+
+Connection strings are in `Demo/appsettings.json`:
+
+```json
+"ConnectionStrings": {
+  "DemoConnection": "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;",
+  "log4net":        "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;"
+}
+```
+
+- `DemoConnection` is used by the API to query `ACCOUNTS`.
+- `log4net` is used by the log4net ADO.NET appender to write to the `Log` table.
+
+If your server or instance name is different, update both. On newer SqlClient versions you may need to add `TrustServerCertificate=True;` when connecting to a local instance without a trusted certificate.
+
+## Prerequisites
+
+- [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine) with the **ASP.NET and web development** workload, or the [.NET 10 SDK](https://dotnet.microsoft.com/download) if you're using the command line
+- [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) (or any SQL Server edition)
+- [Postman](https://www.postman.com/downloads/) (optional; you can use Swagger UI instead)
+
+## Steps to run the API
+
+1. Install the prerequisites above.
+2. In SQL Server, create a database named `Demo` and its tables by running `Demo DB Script.sql`. Then add the sample rows.
+3. Clone the repository (or download it as a ZIP):
+   ```bash
+   git clone https://github.com/pankaj60142/Demo.git
+   ```
+4. Update the connection strings in `Demo/appsettings.json` if needed.
+5. Open `Demo.sln` in Visual Studio.
+6. Build and run (F5). Pick the **IIS Express** profile or the **Demo** profile.
+
+   Or from the command line:
+   ```bash
+   cd Demo
+   dotnet run
+   ```
+7. Your browser opens Swagger UI at `/swagger`:
+   - IIS Express: `https://localhost:44338/swagger`
+   - `dotnet run` / Demo profile: `https://localhost:5001/swagger`
+8. Import `Demo.postman_collection.json` into Postman and run the requests. The collection uses the IIS Express URL (`https://localhost:44338`). If you started the app with `dotnet run`, change the port to `5001`.
+
+## API endpoints
+
+The base route is `/Account`.
+
+| Method | Route                     | Query parameters               | Description |
+|--------|---------------------------|--------------------------------|-------------|
+| GET    | `/Account/GetAllAccounts` | none                           | Returns every account. |
+| GET    | `/Account/GetAccount`     | `searchParameter`              | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `400` if the value is empty. |
+| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, and `400` if either value is empty. |
+
+If an error occurs, the endpoints log it and return `404`.
+
+### Examples
+
+```http
+GET https://localhost:44338/Account/GetAllAccounts
+```
+
+```json
+[
+  { "accountID": 1, "accountName": "Happy", "snam": "TST001" },
+  { "accountID": 2, "accountName": "Lucky", "snam": "TST002" },
+  { "accountID": 3, "accountName": "Good",  "snam": "TST003" }
+]
+```
+
+```http
+GET https://localhost:44338/Account/GetAccount?searchParameter=TST002
+GET https://localhost:44338/Account/GetAccount?searchParameter=3
+GET https://localhost:44338/Account/GetAccount?searchParameter=Happy
+```
+
+```http
+PUT https://localhost:44338/Account/UpdateAccount?newAccountName=Joyful&snam=TST001
+```
+
+## Logging
+
+Every action writes start/finish messages, and any errors, to the `Log` table through log4net (`Demo/Log4Net.config`). To see recent entries, run:
+
+```sql
+SELECT TOP 50 * FROM [dbo].[Log] ORDER BY [Date] DESC
+```
+
+The app also writes logs to the console, the Debug output and the Windows Event Log.
