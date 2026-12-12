@@ -53,6 +53,12 @@ namespace Demo.Tests
             var update = doc.RootElement.GetProperty("paths").GetProperty("/Account/UpdateAccount").GetProperty("put");
             var statusCodes = update.GetProperty("responses").EnumerateObject().Select(r => r.Name);
             Assert.Equal(new[] { "200", "204", "400", "404", "500" }, statusCodes.OrderBy(c => c));
+
+            string[] Responses(string path, string method) =>
+                doc.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
+                   .GetProperty("responses").EnumerateObject().Select(r => r.Name).OrderBy(c => c).ToArray();
+            Assert.Equal(new[] { "201", "400", "409", "500" }, Responses("/accounts", "post"));
+            Assert.Equal(new[] { "204", "400", "404", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
         }
 
         [Fact]

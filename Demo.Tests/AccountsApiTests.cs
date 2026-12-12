@@ -238,6 +238,113 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
         }
 
+        // ---- POST /accounts ----
+
+        [Fact]
+        public async Task Create_Returns201WithTheAccountAndItsUrl()
+        {
+            var response = await _client.PostAsJsonAsync("/accounts", new { accountName = "  Brave ", snam = " TST004 " }, Ct);
+
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var account = await response.Content.ReadFromJsonAsync<Account>(Ct);
+            Assert.Equal((4, "Brave", "TST004"), (account.AccountID, account.AccountName, account.Snam));
+            Assert.Equal("/accounts/4", response.Headers.Location.AbsolutePath);
+
+            var fetched = await _client.GetFromJsonAsync<Account>(response.Headers.Location, Ct);
+            Assert.Equal("Brave", fetched.AccountName);
+        }
+
+        [Theory]
+        [InlineData("TST001")]
+        [InlineData("tst001")]
+        public async Task Create_SnamTaken_Returns409(string snam)
+        {
+            var response = await _client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam }, Ct);
+
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal("Snam already in use.", doc.RootElement.GetProperty("title").GetString());
+            Assert.Equal($"An account with Snam '{snam}' already exists.", doc.RootElement.GetProperty("detail").GetString());
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        [Fact]
+        public async Task Create_InvalidValues_Returns400ForEach()
+        {
+            var response = await _client.PostAsJsonAsync("/accounts",
+                new { accountName = new string('a', Account.AccountNameMaxLength + 1), snam = " " }, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var errors = await Errors(response);
+            Assert.Equal("accountName must be 240 characters or fewer.", errors["accountName"].Single());
+            Assert.Equal("snam is required.", errors["snam"].Single());
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        [Fact]
+        public async Task Create_SnamTooLong_Returns400()
+        {
+            var response = await _client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam = new string('S', 51) }, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("snam must be 50 characters or fewer.", (await Errors(response))["snam"].Single());
+        }
+
+        [Fact]
+        public async Task Create_NoBody_Returns400()
+        {
+            var response = await _client.PostAsync("/accounts", new StringContent("", Encoding.UTF8, "application/json"), Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        // ---- DELETE /accounts/by-snam/{snam} ----
+
+        [Fact]
+        public async Task Delete_Returns204AndRemovesOnlyThatAccount()
+        {
+            var response = await _client.DeleteAsync("/accounts/by-snam/tst002", Ct);
+
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.Equal(new[] { "TST001", "TST003" }, _repository.Accounts.Select(a => a.Snam));
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/2", Ct)).StatusCode);
+        }
+
+        [Fact]
+        public async Task Delete_UnknownSnam_Returns404()
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/accounts/by-snam/NOPE", Ct)).StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        [Fact]
+        public async Task Delete_MatchesOnlySnam()
+        {
+            // "Lucky" is a name and "2" an ID, not Snams.
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/accounts/by-snam/Lucky", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/accounts/by-snam/2", Ct)).StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        [Fact]
+        public async Task Delete_SnamTooLong_Returns400()
+        {
+            var response = await _client.DeleteAsync($"/accounts/by-snam/{new string('S', 51)}", Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        [Fact]
+        public async Task CreateAfterDelete_CanReuseTheSnam()
+        {
+            await _client.DeleteAsync("/accounts/by-snam/TST003", Ct);
+
+            var response = await _client.PostAsJsonAsync("/accounts", new { accountName = "Better", snam = "TST003" }, Ct);
+
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+
         // ---- Errors ----
 
         [Theory]
@@ -246,14 +353,16 @@ namespace Demo.Tests
         [InlineData("GET", "/accounts/by-snam/TST001")]
         [InlineData("GET", "/accounts/search?term=1")]
         [InlineData("PATCH", "/accounts/by-snam/TST001")]
+        [InlineData("POST", "/accounts")]
+        [InlineData("DELETE", "/accounts/by-snam/TST001")]
         public async Task DatabaseError_Returns500(string method, string url)
         {
             _repository.Throw = true;
 
             var request = new HttpRequestMessage(new HttpMethod(method), url);
-            if (method == "PATCH")
+            if (method is "PATCH" or "POST")
             {
-                request.Content = JsonContent.Create(new { accountName = "Joyful" });
+                request.Content = JsonContent.Create(new { accountName = "Joyful", snam = "TST009" });
             }
             var response = await _client.SendAsync(request, Ct);
 

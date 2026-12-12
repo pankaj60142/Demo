@@ -12,6 +12,7 @@ namespace Demo.Services.Repository
     {
         private static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
         private readonly object _lock = new();
+        private int _nextId = 4; // like an IDENTITY column: IDs of deleted accounts aren't reused
         private readonly List<Account> _accounts = new()
         {
             new Account { AccountID = 1, AccountName = "Happy", Snam = "TST001" },
@@ -65,6 +66,29 @@ namespace Demo.Services.Repository
                 }
             }
             return Task.CompletedTask;
+        }
+
+        public Task<Account> CreateAccount(string accountName, string snam)
+        {
+            lock (_lock)
+            {
+                // Like the UQ_ACCOUNTS_Snam constraint in SQL Server.
+                if (_accounts.Any(a => IgnoreCase.Equals(a.Snam, snam)))
+                {
+                    throw new DuplicateSnamException(snam);
+                }
+                var account = new Account { AccountID = _nextId++, AccountName = accountName, Snam = snam };
+                _accounts.Add(account);
+                return Task.FromResult(Copy(account));
+            }
+        }
+
+        public Task<int> DeleteAccountBySnam(string snam)
+        {
+            lock (_lock)
+            {
+                return Task.FromResult(_accounts.RemoveAll(a => IgnoreCase.Equals(a.Snam, snam)));
+            }
         }
 
         // Hand out copies so callers can't change the stored data without going through Update.

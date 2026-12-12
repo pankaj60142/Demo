@@ -95,7 +95,10 @@ CREATE TABLE [dbo].[ACCOUNTS](
 PRIMARY KEY CLUSTERED 
 (
 	[AccountID] ASC
-)WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON, OPTIMIZE_FOR_SEQUENTIAL_KEY = OFF) ON [PRIMARY]
+)WITH (PAD_INDEX = OFF, STATISTICS_NORECOMPUTE = OFF, IGNORE_DUP_KEY = OFF, ALLOW_ROW_LOCKS = ON, ALLOW_PAGE_LOCKS = ON, OPTIMIZE_FOR_SEQUENTIAL_KEY = OFF) ON [PRIMARY],
+-- The API finds, renames and deletes accounts by Snam, so no two accounts may share one.
+-- The comparison follows the column's collation, which ignores case: TST001 and tst001 clash.
+CONSTRAINT [UQ_ACCOUNTS_Snam] UNIQUE NONCLUSTERED ([Snam])
 ) ON [PRIMARY]
 GO
 /****** Sample data (only added to an empty table) ******/

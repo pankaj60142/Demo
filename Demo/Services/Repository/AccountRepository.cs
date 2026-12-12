@@ -1,5 +1,6 @@
 ﻿using Dapper;
 using Demo.Services.Queries;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 using System;
 using System.Collections.Generic;
@@ -46,6 +47,28 @@ namespace Demo.Services.Repository
         {
             return await WithConnection(async conn =>
                 await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountById, new { AccountID = accountId }));
+        }
+
+        public async Task<Account> CreateAccount(string accountName, string snam)
+        {
+            return await WithConnection(async conn =>
+            {
+                try
+                {
+                    return await conn.QuerySingleAsync<Account>(_dataContext.CreateAccount, new { AccountName = accountName, Snam = snam });
+                }
+                // 2627: unique constraint violated; 2601: unique index violated.
+                catch (SqlException ex) when (ex.Number is 2627 or 2601)
+                {
+                    throw new DuplicateSnamException(snam, ex);
+                }
+            });
+        }
+
+        public async Task<int> DeleteAccountBySnam(string snam)
+        {
+            return await WithConnection(async conn =>
+                await conn.ExecuteAsync(_dataContext.DeleteAccountBySnam, new { Snam = snam }));
         }
 
         public async ValueTask<Account> GetAccountBySnam(string snam)

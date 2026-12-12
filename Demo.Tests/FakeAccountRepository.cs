@@ -58,6 +58,24 @@ namespace Demo.Tests
             return Task.CompletedTask;
         }
 
+        public Task<Account> CreateAccount(string accountName, string snam)
+        {
+            ThrowIfRequested();
+            if (Accounts.Any(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new DuplicateSnamException(snam);
+            }
+            var account = new Account { AccountID = Accounts.Max(a => a.AccountID) + 1, AccountName = accountName, Snam = snam };
+            Accounts.Add(account);
+            return Task.FromResult(account);
+        }
+
+        public Task<int> DeleteAccountBySnam(string snam)
+        {
+            ThrowIfRequested();
+            return Task.FromResult(Accounts.RemoveAll(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
+        }
+
         private void ThrowIfRequested()
         {
             if (Throw)

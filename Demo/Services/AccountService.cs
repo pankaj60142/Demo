@@ -44,5 +44,23 @@ namespace Demo.Services
             account.AccountName = newAccountName;
             return new UpdateAccountNameResult(UpdateOutcome.Updated, account);
         }
+
+        // Adds an account. Expects inputs already checked with AccountInput.
+        // Throws DuplicateSnamException if the Snam is taken (ignoring case).
+        public async Task<Account> CreateAccount(string accountName, string snam)
+        {
+            // Checked here as well as by the database's unique constraint, so a database
+            // that hasn't been upgraded yet (see "Demo DB Upgrade.sql") still gets no duplicates
+            // from the API. The constraint covers two requests racing each other.
+            if (await _accountRepository.GetAccountBySnam(snam) is not null)
+            {
+                throw new DuplicateSnamException(snam);
+            }
+            return await _accountRepository.CreateAccount(accountName, snam);
+        }
+
+        // Returns false if no account has this Snam.
+        public async Task<bool> DeleteAccountBySnam(string snam) =>
+            await _accountRepository.DeleteAccountBySnam(snam) > 0;
     }
 }
