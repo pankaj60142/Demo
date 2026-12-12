@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/Logs/
+**/TestResults/
+**/.vs/
+**/*.user
+.git/
+.github/
+Dockerfile
+.dockerignore
