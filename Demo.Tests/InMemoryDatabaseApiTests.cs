@@ -18,6 +18,7 @@ namespace Demo.Tests
             new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Testing");
+                builder.UseTestApiKey();
                 builder.ConfigureAppConfiguration(config =>
                     config.AddInMemoryCollection(new Dictionary<string, string> { ["Database:Provider"] = provider }));
             });
@@ -26,7 +27,7 @@ namespace Demo.Tests
         public async Task ServesSampleDataAndKeepsUpdatesBetweenRequests()
         {
             using var factory = CreateFactory("InMemory");
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
             var ct = TestContext.Current.CancellationToken;
 
             var all = await client.GetFromJsonAsync<List<Account>>("/Account/GetAllAccounts", ct);
@@ -44,7 +45,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory("Oracle");
 
-            var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+            var ex = Assert.ThrowsAny<Exception>(() => factory.CreateClientWithApiKey());
             Assert.Contains("Unknown Database:Provider 'Oracle'", ex.ToString());
         }
     }

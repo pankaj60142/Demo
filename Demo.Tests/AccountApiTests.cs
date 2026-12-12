@@ -23,13 +23,14 @@ namespace Demo.Tests
             var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Testing");
+                builder.UseTestApiKey();
                 builder.ConfigureServices(services =>
                 {
                     services.RemoveAll<IAccountRepository>();
                     services.AddSingleton<IAccountRepository>(_repository);
                 });
             });
-            _client = factory.CreateClient();
+            _client = factory.CreateClientWithApiKey();
         }
 
         [Fact]

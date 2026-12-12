@@ -38,6 +38,7 @@ Demo/
   Log4NetFlushService.cs             # Writes batched Log table entries on a timer and at shutdown
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
+  ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
   Controllers/AccountsController.cs  # API endpoints (/accounts)
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
   Models/UpdateAccountNameRequest.cs # Request body for renaming an account
@@ -57,6 +58,7 @@ Demo.Tests/
   InMemory*Tests.cs                  # Tests for the in-memory database option
   OpenApiTests.cs                    # Tests for the OpenAPI description and Scalar page
   HealthCheckTests.cs                # Tests for GET /health
+  ApiKeyAuthenticationTests.cs       # Tests for which endpoints need an API key
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
@@ -155,6 +157,35 @@ If your server or instance name is different, update both.
 
 The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default. A local SQL Server Express instance usually has only a self-signed certificate, so both connection strings include `TrustServerCertificate=True;`. When you connect to a server with a trusted certificate (for example in production), remove `TrustServerCertificate=True;` so the certificate is checked.
 
+### API keys
+
+Creating, renaming and deleting accounts need an **API key**, sent in the `X-Api-Key` header. Reading accounts, `/health`, `/scalar` and `/openapi` need no key.
+
+The keys the API accepts are listed under `Authentication:ApiKeys`. You can list several, for example one per client, so you can replace a key without stopping the others:
+
+```json
+"Authentication": {
+  "ApiKeys": [ "first-key", "second-key" ]
+}
+```
+
+- `appsettings.json` lists **no keys**, so until you add one, nobody can change accounts (the app logs a warning at startup). Reading still works.
+- `appsettings.Development.json` lists `local-dev-api-key`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. It's in the repository, so only use it locally.
+- Keys are case-sensitive and are checked on every request, so adding or removing one in `appsettings.json` takes effect without a restart.
+
+Don't commit real keys. Set them with environment variables instead, where `__0`, `__1` and so on number the keys:
+
+```bash
+# macOS / Linux
+export Authentication__ApiKeys__0="<a long random value>"
+# Windows PowerShell
+$env:Authentication__ApiKeys__0 = "<a long random value>"
+```
+
+To make a random key: `openssl rand -base64 32`, or in PowerShell 7 `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
+
+A request without a valid key gets `401`, with a `WWW-Authenticate: ApiKey header="X-Api-Key"` header and a body saying whether the key was missing or unknown. Keys are sent in plain text in the header, so use HTTPS anywhere other than your own machine.
+
 ## Prerequisites
 
 - [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine, updated to a version that supports .NET 11) with the **ASP.NET and web development** workload, or the [.NET 11 SDK](https://dotnet.microsoft.com/download) if you're using the command line
@@ -195,15 +226,17 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 
 ### Accounts (current)
 
+Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, and return `401` without one.
+
 | Method | Route | Description |
 |--------|-------|-------------|
 | GET    | `/accounts` | Returns every account. |
-| POST   | `/accounts` | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
+| POST   | `/accounts` 🔑 | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
 | GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. |
 | GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. |
 | GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
-| PATCH  | `/accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
-| DELETE | `/accounts/by-snam/{snam}` | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. |
+| PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
+| DELETE | `/accounts/by-snam/{snam}` 🔑 | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. |
 
 A `400` from these endpoints is a [validation problem](https://www.rfc-editor.org/rfc/rfc9457) with an `errors` entry for each bad value, for example:
 
@@ -223,7 +256,7 @@ The original endpoints still work exactly as before, so existing clients don't b
 |--------|---------------------------|--------------------------------|-------------|-------------|
 | GET    | `/Account/GetAllAccounts` | none                           | `GET /accounts` | Returns every account. |
 | GET    | `/Account/GetAccount`     | `searchParameter`              | `GET /accounts/search` | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
-| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
+| PUT    | `/Account/UpdateAccount` 🔑 | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
 
 On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
@@ -253,6 +286,7 @@ GET https://localhost:44338/accounts/search?term=Happy
 
 ```http
 PATCH https://localhost:44338/accounts/by-snam/TST001
+X-Api-Key: local-dev-api-key
 Content-Type: application/json
 
 { "accountName": "Joyful" }
@@ -260,6 +294,7 @@ Content-Type: application/json
 
 ```http
 POST https://localhost:44338/accounts
+X-Api-Key: local-dev-api-key
 Content-Type: application/json
 
 { "accountName": "Brave", "snam": "TST004" }
@@ -267,11 +302,12 @@ Content-Type: application/json
 
 ```http
 DELETE https://localhost:44338/accounts/by-snam/TST004
+X-Api-Key: local-dev-api-key
 ```
 
 ## Postman collection
 
-`Demo.postman_collection.json` has a request for every endpoint, including the error cases (404, 400, 204), each with a test that checks the response.
+`Demo.postman_collection.json` has a request for every endpoint, including the error cases (400, 401, 404, 409), each with a test that checks the response.
 
 1. In Postman, choose **Import** and pick `Demo.postman_collection.json`.
 2. Open the collection's **Variables** tab and set `baseUrl` to where the API runs:
@@ -281,14 +317,16 @@ DELETE https://localhost:44338/accounts/by-snam/TST004
    | Docker or Docker Compose | `http://localhost:8080` (the default) |
    | `dotnet run` | `https://localhost:5001` |
    | Visual Studio (IIS Express) | `https://localhost:44338` |
+
+   Also set `apiKey` to a key the API accepts. The default, `local-dev-api-key`, works with Docker Compose and Development. Every request sends it in the `X-Api-Key` header.
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly. **API key** checks that changes without a valid key are refused.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 
 ```bash
-npx newman run Demo.postman_collection.json --env-var baseUrl=http://localhost:8080
+npx newman run Demo.postman_collection.json --env-var baseUrl=http://localhost:8080 --env-var apiKey=local-dev-api-key
 ```
 
 ## Running the tests
@@ -361,6 +399,8 @@ Useful commands:
 
 To connect from your machine (for example with SSMS), use server `localhost,14333`, login `sa` and the password below. Port 14333 avoids clashing with a SQL Server already installed on 1433.
 
+The API accepts the key `local-dev-api-key`, for local development only. To use your own, add `DEMO_API_KEY=<your key>` to the `.env` file described next.
+
 The `sa` password defaults to `Local_Dev_Passw0rd_123`, for local development only. To use your own, create a `.env` file next to `compose.yaml` with `SA_PASSWORD=<your password>`. Set it before the first start, because SQL Server keeps the password it was created with in the `sqldata` volume.
 
 ## Running in Docker
@@ -393,6 +433,12 @@ docker run --rm -p 8080:8080 demo-api
 Then open `http://localhost:8080/accounts`.
 
 The container uses the **in-memory database** by default, so it works without SQL Server.
+
+It has **no API key** by default, so it can only read accounts. To create, rename or delete them, give it one:
+
+```bash
+docker run --rm -p 8080:8080 -e Authentication__ApiKeys__0="<your key>" demo-api
+```
 
 The **Scalar page and OpenAPI description** are only turned on in Development. To use them in the container:
 

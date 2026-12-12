@@ -2,6 +2,7 @@ using Demo.Services;
 using Demo.Services.Repository;
 using Demo.Services.Services;
 using log4net;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -77,6 +78,8 @@ namespace Demo.Controllers
         /// <summary>Changes the AccountName of the account with this Snam. Nothing else is changed.</summary>
         /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.</remarks>
         [HttpPatch("by-snam/{snam}")]
+        [Authorize]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [Consumes("application/json")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -103,6 +106,8 @@ namespace Demo.Controllers
         /// <summary>Adds an account.</summary>
         /// <remarks>Returns the new account, with the AccountID the database gave it, and its URL in the Location header.</remarks>
         [HttpPost]
+        [Authorize]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [Consumes("application/json")]
         [ProducesResponseType<Account>(StatusCodes.Status201Created)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -135,6 +140,8 @@ namespace Demo.Controllers
 
         /// <summary>Deletes the account with this Snam (case-insensitive).</summary>
         [HttpDelete("by-snam/{snam}")]
+        [Authorize]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

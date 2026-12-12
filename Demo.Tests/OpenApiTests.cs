@@ -52,13 +52,34 @@ namespace Demo.Tests
 
             var update = doc.RootElement.GetProperty("paths").GetProperty("/Account/UpdateAccount").GetProperty("put");
             var statusCodes = update.GetProperty("responses").EnumerateObject().Select(r => r.Name);
-            Assert.Equal(new[] { "200", "204", "400", "404", "500" }, statusCodes.OrderBy(c => c));
+            Assert.Equal(new[] { "200", "204", "400", "401", "404", "500" }, statusCodes.OrderBy(c => c));
 
             string[] Responses(string path, string method) =>
                 doc.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
                    .GetProperty("responses").EnumerateObject().Select(r => r.Name).OrderBy(c => c).ToArray();
-            Assert.Equal(new[] { "201", "400", "409", "500" }, Responses("/accounts", "post"));
-            Assert.Equal(new[] { "204", "400", "404", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
+            Assert.Equal(new[] { "201", "400", "401", "409", "500" }, Responses("/accounts", "post"));
+            Assert.Equal(new[] { "204", "400", "401", "404", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
+
+            // The API key scheme, and which operations need it.
+            var scheme = doc.RootElement.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");
+            Assert.Equal(("apiKey", "header", "X-Api-Key"),
+                (scheme.GetProperty("type").GetString(), scheme.GetProperty("in").GetString(), scheme.GetProperty("name").GetString()));
+            var needsKey = new List<string>();
+            foreach (var path in doc.RootElement.GetProperty("paths").EnumerateObject())
+            {
+                foreach (var operation in path.Value.EnumerateObject())
+                {
+                    if (operation.Value.TryGetProperty("security", out var security))
+                    {
+                        Assert.True(security[0].TryGetProperty("ApiKey", out _));
+                        needsKey.Add($"{operation.Name.ToUpperInvariant()} {path.Name}");
+                    }
+                }
+            }
+            Assert.Equal(new[]
+            {
+                "DELETE /accounts/by-snam/{snam}", "PATCH /accounts/by-snam/{snam}", "POST /accounts", "PUT /Account/UpdateAccount",
+            }, needsKey.OrderBy(x => x, System.StringComparer.Ordinal));
         }
 
         [Fact]

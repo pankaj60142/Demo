@@ -2,13 +2,18 @@
 	"info": {
 		"_postman_id": "c261ce0e-53ee-54f8-8f08-c713941d62af",
 		"name": "Demo",
-		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). Each Update folder changes TST001's name and then sets it back, so the collection can be run again.",
+		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs, and `apiKey` to a key the API accepts. The default, `local-dev-api-key`, is what Docker Compose and `dotnet run` (Development) accept. Every request sends it in the `X-Api-Key` header; only creating, renaming and deleting need it.\n\n`baseUrl`:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). Each Update folder changes TST001's name and then sets it back, so the collection can be run again.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"variable": [
 		{
 			"key": "baseUrl",
 			"value": "http://localhost:8080",
+			"type": "string"
+		},
+		{
+			"key": "apiKey",
+			"value": "local-dev-api-key",
 			"type": "string"
 		},
 		{
@@ -829,6 +834,215 @@
 							}
 						}
 					]
+				},
+				{
+					"name": "API key",
+					"description": "Changing accounts without a valid key is refused. Reading needs no key.",
+					"item": [
+						{
+							"name": "Rename - no API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+											"pm.test(\"Says a key is needed\", () => pm.expect(pm.response.json().title).to.eql(\"API key required.\"));",
+											"pm.test(\"Names the header\", () => pm.expect(pm.response.headers.get(\"WWW-Authenticate\")).to.eql('ApiKey header=\"X-Api-Key\"'));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						},
+						{
+							"name": "Rename - wrong API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+											"pm.test(\"Says the key is unknown\", () => pm.expect(pm.response.json().title).to.eql(\"Unknown API key.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "apikey",
+									"apikey": [
+										{
+											"key": "key",
+											"value": "X-Api-Key",
+											"type": "string"
+										},
+										{
+											"key": "value",
+											"value": "not-a-real-key",
+											"type": "string"
+										},
+										{
+											"key": "in",
+											"value": "header",
+											"type": "string"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Delete - no API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						},
+						{
+							"name": "Check nothing changed",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Still Happy\", () => pm.expect(pm.response.json().accountName).to.eql(\"Happy\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/1",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"1"
+									]
+								}
+							}
+						},
+						{
+							"name": "Read - no API key needed",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						}
+					]
 				}
 			]
 		},
@@ -1315,5 +1529,25 @@
 				}
 			]
 		}
-	]
+	],
+	"auth": {
+		"type": "apikey",
+		"apikey": [
+			{
+				"key": "key",
+				"value": "X-Api-Key",
+				"type": "string"
+			},
+			{
+				"key": "value",
+				"value": "{{apiKey}}",
+				"type": "string"
+			},
+			{
+				"key": "in",
+				"value": "header",
+				"type": "string"
+			}
+		]
+	}
 }

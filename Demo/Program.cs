@@ -3,6 +3,8 @@ using Demo.Services;
 using Demo.Services.Queries;
 using Demo.Services.Repository;
 using Demo.Services.Services;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +13,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -37,6 +41,12 @@ builder.Services.AddTransient<IAccountRepository>(services =>
 builder.Services.AddTransient<IAccountService, AccountService>();
 builder.Services.AddControllers();
 
+// API key authentication for the endpoints that change accounts (see ApiKeyAuthentication.cs).
+// Keys come from Authentication:ApiKeys, for example the Authentication__ApiKeys__0 environment variable.
+builder.Services.AddAuthentication(ApiKeyAuthenticationHandler.SchemeName)
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, null);
+builder.Services.AddAuthorization();
+
 // Writes batched log4net entries to the Log table every few seconds and at shutdown.
 builder.Services.AddHostedService<Log4NetFlushService>();
 
@@ -50,6 +60,28 @@ builder.Services.AddOpenApi("v1", options =>
     options.AddDocumentTransformer((document, context, cancellationToken) =>
     {
         document.Info = new OpenApiInfo { Title = "Demo", Version = "v1" };
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        document.Components.SecuritySchemes[ApiKeyAuthenticationHandler.SchemeName] = new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Header,
+            Name = ApiKeyAuthenticationHandler.HeaderName,
+            Description = "Needed to create, rename or delete accounts.",
+        };
+        return Task.CompletedTask;
+    });
+    // Marks the endpoints that need the key, so the Scalar page sends it for them.
+    options.AddOperationTransformer((operation, context, cancellationToken) =>
+    {
+        if (context.Description.ActionDescriptor.EndpointMetadata.OfType<IAuthorizeData>().Any())
+        {
+            operation.Security ??= new List<OpenApiSecurityRequirement>();
+            operation.Security.Add(new OpenApiSecurityRequirement
+            {
+                [new OpenApiSecuritySchemeReference(ApiKeyAuthenticationHandler.SchemeName, context.Document)] = new List<string>(),
+            });
+        }
         return Task.CompletedTask;
     });
 });
@@ -62,7 +94,16 @@ Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
 
 // In Development, WebApplication shows the developer exception page automatically.
 app.UseHttpsRedirection();
+app.UseAuthentication();
 app.UseAuthorization();
+
+if (ApiKeyAuthenticationHandler.ConfiguredKeys(app.Configuration).Length == 0)
+{
+    app.Logger.LogWarning(
+        "No API keys are configured ({Setting}), so accounts can't be created, renamed or deleted. " +
+        "Add one, for example with the Authentication__ApiKeys__0 environment variable.",
+        ApiKeyAuthenticationHandler.KeysSetting);
+}
 
 app.MapControllers();
 app.MapHealthChecks("/health");
@@ -70,7 +111,9 @@ app.MapHealthChecks("/health");
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();                                                     // /openapi/v1.json
-    app.MapScalarApiReference(options => options.WithTitle("Demo API")); // /scalar
+    app.MapScalarApiReference(options => options                          // /scalar
+        .WithTitle("Demo API")
+        .AddPreferredSecuritySchemes(ApiKeyAuthenticationHandler.SchemeName)); // asks for the key on the page
 }
 
 app.Run();

@@ -1,6 +1,7 @@
 using Demo.Services;
 using Demo.Services.Services;
 using log4net;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -84,6 +85,8 @@ namespace Demo.Controllers
 
         /// <summary>Deprecated: use PATCH /accounts/by-snam/{snam}.</summary>
         [HttpPut]
+        [Authorize]
+        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [Route("UpdateAccount")]
         [Obsolete("Use PATCH /accounts/by-snam/{snam}.")]
         [ProducesResponseType(StatusCodes.Status200OK)]
