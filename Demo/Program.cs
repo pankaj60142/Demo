@@ -28,7 +28,10 @@ namespace Demo
                     logging.ClearProviders();
                     logging.AddConsole();
                     logging.AddDebug();
-                    logging.AddEventLog();
+                    if (OperatingSystem.IsWindows())
+                    {
+                        logging.AddEventLog(); // Event Log exists only on Windows
+                    }
                     // add more providers here
                 });
     }
