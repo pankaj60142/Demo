@@ -30,7 +30,7 @@ compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
-Demo.postman_collection.json    # Postman requests for every endpoint
+Demo.postman_collection.json    # Postman requests and tests for every endpoint
 Demo/
   Program.cs                         # App startup: services, logging, endpoints
   Log4NetSetup.cs                    # Loads Log4Net.config once at startup
@@ -166,7 +166,7 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
    - `dotnet run` / Demo profile: `https://localhost:5001/scalar`
 
    Pick an endpoint to see its parameters and responses, and send a test request from the page. The OpenAPI description is at `/openapi/v1.json`, which you can also import into Postman.
-8. Or import `Demo.postman_collection.json` into Postman and run the requests. The collection uses the IIS Express URL (`https://localhost:44338`). If you started the app with `dotnet run`, change the port to `5001`.
+8. Or use the Postman collection (see [Postman collection](#postman-collection) below).
 
 ## API endpoints
 
@@ -208,6 +208,28 @@ GET https://localhost:44338/Account/GetAccount?searchParameter=Happy
 PUT https://localhost:44338/Account/UpdateAccount?newAccountName=Joyful&snam=TST001
 ```
 
+## Postman collection
+
+`Demo.postman_collection.json` has a request for every endpoint, including the error cases (404, 400, 204), each with a test that checks the response.
+
+1. In Postman, choose **Import** and pick `Demo.postman_collection.json`.
+2. Open the collection's **Variables** tab and set `baseUrl` to where the API runs:
+
+   | How you run the API | `baseUrl` |
+   |---|---|
+   | Docker or Docker Compose | `http://localhost:8080` (the default) |
+   | `dotnet run` | `https://localhost:5001` |
+   | Visual Studio (IIS Express) | `https://localhost:44338` |
+3. Send requests one by one, or choose **Run collection** to run them all with their tests.
+
+The API must start from the sample data (Happy, Lucky, Good). The **Update** folder changes TST001's name and then sets it back to Happy, so you can run the collection repeatedly.
+
+To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
+
+```bash
+npx newman run Demo.postman_collection.json --env-var baseUrl=http://localhost:8080
+```
+
 ## Running the tests
 
 The `Demo.Tests` project runs the API in memory and replaces the SQL Server repository with an in-memory fake, so no database is needed.
@@ -240,11 +262,12 @@ DEMO_TEST_SQL_SERVER="Server=localhost,1433;User Id=sa;Password=<password>;Trust
 1. Restores packages and fails if any NuGet package (including indirect ones) has a known vulnerability.
 2. Builds the solution in Release mode.
 3. Runs the tests.
-4. Builds the Docker image.
 
 Two more jobs run alongside it:
 - `sql-server-tests` starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
-- `docker-compose` starts the Compose stack (below), waits until every service is healthy, and calls `/health` and `GetAllAccounts` through it.
+- `docker-compose` starts the Compose stack (below), waits until every service is healthy, then runs the Postman collection against it with Newman.
+
+When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds; on pushes to `master` and `v*` tags it also publishes the image (see [Pre-built image](#pre-built-image)).
 
 ### Dependency updates
 
@@ -280,6 +303,24 @@ To connect from your machine (for example with SSMS), use server `localhost,1433
 The `sa` password defaults to `Local_Dev_Passw0rd_123`, for local development only. To use your own, create a `.env` file next to `compose.yaml` with `SA_PASSWORD=<your password>`. Set it before the first start, because SQL Server keeps the password it was created with in the `sqldata` volume.
 
 ## Running in Docker
+
+### Pre-built image
+
+Every push to `master` publishes the image to GitHub Container Registry, for both Intel/AMD (`linux/amd64`) and ARM (`linux/arm64`, such as Apple Silicon Macs) machines:
+
+```bash
+docker run --rm -p 8080:8080 ghcr.io/pankaj60142/demo:latest
+```
+
+| Tag | Points to |
+|---|---|
+| `latest` | The newest commit on `master` |
+| `sha-<commit>` | A specific commit, for example `sha-1a2b3c4` |
+| `1.2.3`, `1.2` | A release, when a Git tag like `v1.2.3` is pushed |
+
+The same settings as below apply (for example `-e ASPNETCORE_ENVIRONMENT=Development` for the Scalar page). To have Docker Compose use the published image instead of building one, replace `build: .` with `image: ghcr.io/pankaj60142/demo:latest` in `compose.yaml`.
+
+### Building it yourself
 
 The `Dockerfile` builds the API with the .NET 11 SDK image and runs it on the smaller ASP.NET runtime image, as a non-root user on port 8080.
 

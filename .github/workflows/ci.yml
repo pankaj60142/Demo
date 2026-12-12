@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [master]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -37,9 +38,6 @@ jobs:
 
       - name: Test
         run: dotnet test --solution Demo.sln --configuration Release --no-build
-
-      - name: Build Docker image
-        run: docker build -t demo-api .
 
   sql-server-tests:
     runs-on: ubuntu-latest
@@ -94,6 +92,9 @@ jobs:
           echo
           grep -q '"snam":"TST003"' accounts.json
 
+      - name: Run the Postman collection against the stack
+        run: npx --yes newman@6.2.3 run Demo.postman_collection.json --env-var baseUrl=http://localhost:8080
+
       - name: Show logs if something failed
         if: failure()
         run: docker compose logs
@@ -101,3 +102,47 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down --volumes
+
+  # Builds the image for linux/amd64 and linux/arm64 on every run. On pushes to master
+  # (and v* tags) it also publishes it to GitHub Container Registry, after the tests pass.
+  docker-image:
+    needs: [build-and-test, sql-server-tests, docker-compose]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image tags and labels
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+
+      - name: Build (and push on master and tags)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
