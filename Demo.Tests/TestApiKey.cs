@@ -11,11 +11,14 @@ namespace Demo.Tests
     {
         public const string Value = "test-api-key";
 
+        // The key's name, which the audit trail records as ChangedBy.
+        public const string ClientName = "test-client";
+
         // Makes the app accept Value (and only Value) in the X-Api-Key header.
         public static IWebHostBuilder UseTestApiKey(this IWebHostBuilder builder) =>
             builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(new Dictionary<string, string>
             {
-                [ApiKeyAuthenticationHandler.KeysSetting + ":0"] = Value,
+                [ApiKeyAuthenticationHandler.KeysSetting + ":" + ClientName] = Value,
             }));
 
         // A client that sends Value with every request.

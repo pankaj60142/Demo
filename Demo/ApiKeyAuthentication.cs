@@ -15,8 +15,12 @@ using System.Threading.Tasks;
 namespace Demo
 {
     // API key authentication: clients send one of the keys listed in Authentication:ApiKeys
-    // in the X-Api-Key header. Endpoints marked [Authorize] (the ones that change accounts)
-    // need it; everything else stays open.
+    // in the X-Api-Key header. Endpoints marked [Authorize] (the ones that change accounts,
+    // and the audit trail) need it; everything else stays open.
+    //
+    // Keys can be named, and the name is what the audit trail records:
+    //   "ApiKeys": { "billing-app": "<key>", "reports": "<key>" }
+    // Keys in a list ("ApiKeys": [ "<key>" ]) are named after their position: ApiKeys:0, ApiKeys:1...
     public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
     {
         public const string SchemeName = "ApiKey";
@@ -33,13 +37,22 @@ namespace Demo
             _configuration = configuration;
         }
 
+        public record ConfiguredKey(string Name, string Key);
+
         // The keys are read on every request, so a key added to or removed from the
         // configuration (for example appsettings.json) takes effect without a restart.
-        public static string[] ConfiguredKeys(IConfiguration configuration) =>
+        public static ConfiguredKey[] ConfiguredKeys(IConfiguration configuration) =>
             configuration.GetSection(KeysSetting).GetChildren()
-                .Select(k => k.Value?.Trim())
-                .Where(k => !string.IsNullOrEmpty(k))
+                .Select(k => new ConfiguredKey(ClientName(k.Key), k.Value?.Trim()))
+                .Where(k => !string.IsNullOrEmpty(k.Key))
                 .ToArray();
+
+        // A list entry is named after its position; a named entry keeps its name, shortened to fit the audit trail.
+        private static string ClientName(string configKey)
+        {
+            var name = int.TryParse(configKey, out _) ? $"ApiKeys:{configKey}" : configKey.Trim();
+            return name.Length <= AccountChange.ChangedByMaxLength ? name : name[..AccountChange.ChangedByMaxLength];
+        }
 
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
@@ -49,13 +62,15 @@ namespace Demo
             }
 
             var sent = values.ToString();
-            if (!ConfiguredKeys(_configuration).Any(key => SameKey(sent, key)))
+            // Checks every key (not stopping at a match), so the time taken doesn't reveal which one matched.
+            var match = ConfiguredKeys(_configuration).Where(k => SameKey(sent, k.Key)).ToList().FirstOrDefault();
+            if (match is null)
             {
                 Logger.LogWarning("Rejected a request to {Path} with an unknown API key.", Request.Path);
                 return Task.FromResult(AuthenticateResult.Fail("Unknown API key."));
             }
 
-            var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, "api-key-client") }, SchemeName);
+            var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.Name, match.Name) }, SchemeName);
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
         }
 
@@ -69,7 +84,7 @@ namespace Demo
             {
                 Status = StatusCodes.Status401Unauthorized,
                 Title = sentKey ? "Unknown API key." : "API key required.",
-                Detail = $"Send a valid API key in the {HeaderName} header to change accounts.",
+                Detail = $"Send a valid API key in the {HeaderName} header to change accounts or read their history.",
             }, options: null, contentType: "application/problem+json");
         }
 

@@ -109,6 +109,25 @@ BEGIN
     INSERT INTO [dbo].[ACCOUNTS] ([AccountName], [Snam]) VALUES ('Good',  'TST003')
 END
 GO
+/****** Object:  Table [dbo].[AccountChanges] ******/
+-- The audit trail: one row for each account the API creates, renames or deletes.
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [dbo].[AccountChanges](
+	[Id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+	[ChangedAt] [datetime2](3) NOT NULL,      -- UTC
+	[ChangedBy] [varchar](100) NOT NULL,      -- the name of the API key that made the change
+	[Action] [varchar](10) NOT NULL,          -- Created, Renamed or Deleted
+	[AccountID] [int] NOT NULL,
+	[Snam] [varchar](50) NULL,
+	[OldAccountName] [varchar](240) NULL,     -- NULL when Created
+	[NewAccountName] [varchar](240) NULL      -- NULL when Deleted
+)
+GO
+CREATE NONCLUSTERED INDEX [IX_AccountChanges_Snam] ON [dbo].[AccountChanges] ([Snam], [Id])
+GO
 /****** Object:  Table [dbo].[Log]    Script Date: 10/17/2023 4:18:36 PM ******/
 SET ANSI_NULLS ON
 GO

@@ -114,7 +114,7 @@ namespace Demo.Controllers
             try
             {
                 _log.Info("Update Account Action start");
-                var result = await _accountService.UpdateAccountName(validSnam, validNewAccountName);
+                var result = await _accountService.UpdateAccountName(validSnam, validNewAccountName, User.Identity?.Name);
                 _log.Info("Update Account Action finished");
 
                 return result.Outcome switch

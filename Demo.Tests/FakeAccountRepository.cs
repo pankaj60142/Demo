@@ -16,6 +16,9 @@ namespace Demo.Tests
             new Account { AccountID = 3, AccountName = "Good", Snam = "TST003" },
         };
 
+        // Every change made through this repository, oldest first.
+        public List<AccountChange> Changes { get; } = new();
+
         public bool Throw { get; set; }
         public int UpdateCalls { get; private set; }
 
@@ -47,18 +50,19 @@ namespace Demo.Tests
             return ValueTask.FromResult(Accounts.FirstOrDefault(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam)
+        public Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
         {
             ThrowIfRequested();
             UpdateCalls++;
             foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
             {
+                AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
                 account.AccountName = newAccountName;
             }
             return Task.CompletedTask;
         }
 
-        public Task<Account> CreateAccount(string accountName, string snam)
+        public Task<Account> CreateAccount(string accountName, string snam, string changedBy)
         {
             ThrowIfRequested();
             if (Accounts.Any(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
@@ -67,14 +71,34 @@ namespace Demo.Tests
             }
             var account = new Account { AccountID = Accounts.Max(a => a.AccountID) + 1, AccountName = accountName, Snam = snam };
             Accounts.Add(account);
+            AddChange(changedBy, AccountChange.Created, account, null, accountName);
             return Task.FromResult(account);
         }
 
-        public Task<int> DeleteAccountBySnam(string snam)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy)
         {
             ThrowIfRequested();
+            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
+            {
+                AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
+            }
             return Task.FromResult(Accounts.RemoveAll(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
         }
+
+        public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit)
+        {
+            ThrowIfRequested();
+            return Task.FromResult<IEnumerable<AccountChange>>(Changes
+                .Where(c => snam is null || string.Equals(c.Snam, snam, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(c => c.Id).Take(limit).ToList());
+        }
+
+        private void AddChange(string changedBy, string action, Account account, string oldName, string newName) =>
+            Changes.Add(new AccountChange
+            {
+                Id = Changes.Count + 1, ChangedAt = DateTime.UtcNow, ChangedBy = changedBy, Action = action,
+                AccountID = account.AccountID, Snam = account.Snam, OldAccountName = oldName, NewAccountName = newName,
+            });
 
         private void ThrowIfRequested()
         {

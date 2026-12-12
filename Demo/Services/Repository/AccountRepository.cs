@@ -1,9 +1,9 @@
-﻿using Dapper;
+using Dapper;
 using Demo.Services.Queries;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
-using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -12,35 +12,21 @@ namespace Demo.Services.Repository
     public class AccountRepository : BaseRepository, IAccountRepository
     {
         private readonly IDataContext _dataContext;
-        public AccountRepository(IConfiguration configuration, IDataContext dataContext):base(configuration)
+
+        public AccountRepository(IConfiguration configuration, IDataContext dataContext) : base(configuration)
         {
             _dataContext = dataContext;
         }
+
         public async Task<IEnumerable<Account>> GetAllAccounts()
         {
-            return await WithConnection( async conn => 
-            { 
-                var query = await conn.QueryAsync<Account>(_dataContext.GetAllAccounts); 
-                return query; 
-            });
-        }
-
-        public async Task UpdateAccountNameBySnam(string newAccountName, string snam)
-        {
-            await WithConnection(async conn =>
-           {
-               await conn.ExecuteAsync(_dataContext.UpdateAccountNameBySnam, 
-                   new {NewAccountName = newAccountName, Snam = snam });
-           });
+            return await WithConnection(async conn => await conn.QueryAsync<Account>(_dataContext.GetAllAccounts));
         }
 
         public async ValueTask<Account> GetAccount(string searchInput)
         {
             return await WithConnection(async conn =>
-           {
-               var query = await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccount, new { SearchInput = searchInput });
-               return query;
-           });
+                await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccount, new { SearchInput = searchInput }));
         }
 
         public async ValueTask<Account> GetAccountById(int accountId)
@@ -49,32 +35,90 @@ namespace Demo.Services.Repository
                 await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountById, new { AccountID = accountId }));
         }
 
-        public async Task<Account> CreateAccount(string accountName, string snam)
-        {
-            return await WithConnection(async conn =>
-            {
-                try
-                {
-                    return await conn.QuerySingleAsync<Account>(_dataContext.CreateAccount, new { AccountName = accountName, Snam = snam });
-                }
-                // 2627: unique constraint violated; 2601: unique index violated.
-                catch (SqlException ex) when (ex.Number is 2627 or 2601)
-                {
-                    throw new DuplicateSnamException(snam, ex);
-                }
-            });
-        }
-
-        public async Task<int> DeleteAccountBySnam(string snam)
-        {
-            return await WithConnection(async conn =>
-                await conn.ExecuteAsync(_dataContext.DeleteAccountBySnam, new { Snam = snam }));
-        }
-
         public async ValueTask<Account> GetAccountBySnam(string snam)
         {
             return await WithConnection(async conn =>
                 await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountBySnam, new { Snam = snam }));
+        }
+
+        public async Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
+        {
+            await InTransaction(async (conn, tx) =>
+            {
+                var changes = await conn.QueryAsync<AccountChange>(_dataContext.UpdateAccountNameBySnam,
+                    new { NewAccountName = newAccountName, Snam = snam }, tx);
+                await AddChanges(conn, tx, changedBy, AccountChange.Renamed, changes);
+                return 0;
+            });
+        }
+
+        public async Task<Account> CreateAccount(string accountName, string snam, string changedBy)
+        {
+            return await InTransaction(async (conn, tx) =>
+            {
+                Account account;
+                try
+                {
+                    account = await conn.QuerySingleAsync<Account>(_dataContext.CreateAccount,
+                        new { AccountName = accountName, Snam = snam }, tx);
+                }
+                // 2627: unique constraint violated; 2601: unique index violated. Thrown from in here,
+                // because WithConnection wraps any SqlException that leaves it.
+                catch (SqlException ex) when (ex.Number is 2627 or 2601)
+                {
+                    throw new DuplicateSnamException(snam, ex);
+                }
+                await AddChanges(conn, tx, changedBy, AccountChange.Created, new[]
+                {
+                    new AccountChange { AccountID = account.AccountID, Snam = account.Snam, NewAccountName = account.AccountName },
+                });
+                return account;
+            });
+        }
+
+        public async Task<int> DeleteAccountBySnam(string snam, string changedBy)
+        {
+            return await InTransaction(async (conn, tx) =>
+            {
+                var deleted = (await conn.QueryAsync<Account>(_dataContext.DeleteAccountBySnam, new { Snam = snam }, tx)).ToList();
+                await AddChanges(conn, tx, changedBy, AccountChange.Deleted,
+                    deleted.Select(a => new AccountChange { AccountID = a.AccountID, Snam = a.Snam, OldAccountName = a.AccountName }));
+                return deleted.Count;
+            });
+        }
+
+        public async Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit)
+        {
+            return await WithConnection(async conn =>
+                await conn.QueryAsync<AccountChange>(_dataContext.GetAccountChanges, new { Snam = snam, Limit = limit }));
+        }
+
+        private Task AddChanges(IDbConnection conn, IDbTransaction tx, string changedBy, string action, IEnumerable<AccountChange> changes)
+        {
+            var rows = changes.Select(c => new
+            {
+                ChangedBy = changedBy,
+                Action = action,
+                c.AccountID,
+                c.Snam,
+                c.OldAccountName,
+                c.NewAccountName,
+            }).ToList();
+            // Dapper runs the INSERT once per row.
+            return rows.Count == 0 ? Task.CompletedTask : conn.ExecuteAsync(_dataContext.AddAccountChange, rows, tx);
+        }
+
+        // Runs the work in a transaction that's committed only if it all succeeds, so a change
+        // is never saved without its audit row (for example when the AccountChanges table is missing).
+        private Task<T> InTransaction<T>(System.Func<IDbConnection, IDbTransaction, Task<T>> work)
+        {
+            return WithConnection(async conn =>
+            {
+                using var tx = conn.BeginTransaction();
+                var result = await work(conn, tx);
+                tx.Commit();
+                return result;
+            });
         }
     }
 }

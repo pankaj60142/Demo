@@ -9,10 +9,11 @@ namespace Demo.Services.Services
         ValueTask<Account> GetAccount(string searchInput);
         ValueTask<Account> GetAccountById(int accountId);
         ValueTask<Account> GetAccountBySnam(string snam);
-        Task UpdateAccountNameBySnam(string newAccountName, string snam);
-        Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName);
-        Task<Account> CreateAccount(string accountName, string snam);
-        Task<bool> DeleteAccountBySnam(string snam);
+        // changedBy: the name of the API key making the change, for the audit trail.
+        Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy);
+        Task<Account> CreateAccount(string accountName, string snam, string changedBy);
+        Task<bool> DeleteAccountBySnam(string snam, string changedBy);
+        Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit);
     }
 
     public enum UpdateOutcome

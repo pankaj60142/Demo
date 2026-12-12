@@ -48,7 +48,7 @@ namespace Demo.Tests
         [Fact]
         public async Task UpdateAccountNameBySnam_ChangesOnlyThatAccount()
         {
-            await _repository.UpdateAccountNameBySnam("Joyful", "TST001");
+            await _repository.UpdateAccountNameBySnam("Joyful", "TST001", "tester");
 
             var accounts = (await _repository.GetAllAccounts()).ToList();
             Assert.Equal("Joyful", accounts.Single(a => a.Snam == "TST001").AccountName);
@@ -68,7 +68,7 @@ namespace Demo.Tests
         [Fact]
         public async Task CreateAccount_AddsItWithTheNextId()
         {
-            var account = await _repository.CreateAccount("Brave", "TST004");
+            var account = await _repository.CreateAccount("Brave", "TST004", "tester");
 
             Assert.Equal((4, "Brave", "TST004"), (account.AccountID, account.AccountName, account.Snam));
             Assert.Equal(4, (await _repository.GetAccountBySnam("tst004")).AccountID);
@@ -79,7 +79,7 @@ namespace Demo.Tests
         [InlineData("tst001")]
         public async Task CreateAccount_SnamTaken_Throws(string snam)
         {
-            var ex = await Assert.ThrowsAsync<DuplicateSnamException>(() => _repository.CreateAccount("Brave", snam));
+            var ex = await Assert.ThrowsAsync<DuplicateSnamException>(() => _repository.CreateAccount("Brave", snam, "tester"));
 
             Assert.Equal(snam, ex.Snam);
             Assert.Equal(3, (await _repository.GetAllAccounts()).Count());
@@ -88,8 +88,8 @@ namespace Demo.Tests
         [Fact]
         public async Task DeleteAccountBySnam_RemovesOnlyThatAccount()
         {
-            Assert.Equal(1, await _repository.DeleteAccountBySnam("tst002"));
-            Assert.Equal(0, await _repository.DeleteAccountBySnam("TST002"));
+            Assert.Equal(1, await _repository.DeleteAccountBySnam("tst002", "tester"));
+            Assert.Equal(0, await _repository.DeleteAccountBySnam("TST002", "tester"));
 
             Assert.Equal(new[] { "TST001", "TST003" }, (await _repository.GetAllAccounts()).Select(a => a.Snam));
         }
@@ -97,12 +97,38 @@ namespace Demo.Tests
         [Fact]
         public async Task DeletedIdsAreNotReused()
         {
-            var first = await _repository.CreateAccount("Brave", "TST004");
-            await _repository.DeleteAccountBySnam("TST004");
+            var first = await _repository.CreateAccount("Brave", "TST004", "tester");
+            await _repository.DeleteAccountBySnam("TST004", "tester");
 
-            var second = await _repository.CreateAccount("Brave", "TST004");
+            var second = await _repository.CreateAccount("Brave", "TST004", "tester");
 
             Assert.Equal(first.AccountID + 1, second.AccountID);
+        }
+
+        [Fact]
+        public async Task Changes_AreRecordedNewestFirst()
+        {
+            await _repository.CreateAccount("Brave", "TST004", "app-one");
+            await _repository.UpdateAccountNameBySnam("Braver", "tst004", "app-two");
+            await _repository.DeleteAccountBySnam("TST004", "app-one");
+
+            var changes = (await _repository.GetAccountChanges(null, 10)).ToList();
+
+            Assert.Equal(new[] { (3, AccountChange.Deleted, "app-one"), (2, AccountChange.Renamed, "app-two"), (1, AccountChange.Created, "app-one") },
+                changes.Select(c => (c.Id, c.Action, c.ChangedBy)));
+            Assert.Equal(("Brave", "Braver"), (changes[1].OldAccountName, changes[1].NewAccountName));
+            Assert.All(changes, c => Assert.Equal(System.DateTimeKind.Utc, c.ChangedAt.Kind));
+        }
+
+        [Fact]
+        public async Task GetAccountChanges_FiltersBySnamIgnoringCase_AndLimits()
+        {
+            await _repository.UpdateAccountNameBySnam("A", "TST001", "app");
+            await _repository.UpdateAccountNameBySnam("B", "TST002", "app");
+            await _repository.UpdateAccountNameBySnam("C", "TST001", "app");
+
+            Assert.Equal(new[] { "C", "A" }, (await _repository.GetAccountChanges("tst001", 10)).Select(c => c.NewAccountName));
+            Assert.Equal(new[] { "C" }, (await _repository.GetAccountChanges(null, 1)).Select(c => c.NewAccountName));
         }
     }
 }

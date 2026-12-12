@@ -79,6 +79,7 @@ namespace Demo.Tests
             Assert.Equal(3, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
             Assert.Equal("Happy,Lucky,Good", SqlServerDatabase.Scalar<string>("SELECT STRING_AGG(AccountName, ',') WITHIN GROUP (ORDER BY AccountID) FROM ACCOUNTS"));
             Assert.Equal(0, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM [Log]"));
+            Assert.Equal(0, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
         }
 
         [Fact]
@@ -184,7 +185,7 @@ namespace Demo.Tests
                 }).Build(),
                 new Demo.Services.Queries.DataContext());
 
-            var ex = await Assert.ThrowsAsync<Demo.Services.Repository.DuplicateSnamException>(() => repository.CreateAccount("Copy", "TST001"));
+            var ex = await Assert.ThrowsAsync<Demo.Services.Repository.DuplicateSnamException>(() => repository.CreateAccount("Copy", "TST001", "tester"));
 
             Assert.Equal("TST001", ex.Snam);
             Assert.Equal(3, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
@@ -212,6 +213,75 @@ namespace Demo.Tests
 
             // Running it again changes nothing.
             Assert.Contains("already unique", SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
+        }
+
+        [Fact]
+        public async Task AuditTrail_RecordsEveryChange()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClientWithApiKey();
+            var before = DateTime.UtcNow.AddSeconds(-5);
+
+            await client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam = "TST004" }, Ct);
+            await client.PatchAsJsonAsync("/accounts/by-snam/tst004", new { accountName = "Braver" }, Ct);
+            await client.PatchAsJsonAsync("/accounts/by-snam/TST004", new { accountName = "Braver" }, Ct); // no change: no row
+            await client.PutAsync("/Account/UpdateAccount?newAccountName=Joyful&snam=TST001", null, Ct);
+            await client.DeleteAsync("/accounts/by-snam/TST004", Ct);
+
+            var changes = await client.GetFromJsonAsync<List<AccountChange>>("/accounts/changes", Ct);
+            Assert.Equal(new[]
+            {
+                (AccountChange.Deleted, 4, "TST004", "Braver", (string)null),
+                (AccountChange.Renamed, 1, "TST001", "Happy", "Joyful"),
+                (AccountChange.Renamed, 4, "TST004", "Brave", "Braver"),
+                (AccountChange.Created, 4, "TST004", (string)null, "Brave"),
+            }, changes.Select(c => (c.Action, c.AccountID, c.Snam, c.OldAccountName, c.NewAccountName)));
+            Assert.All(changes, c =>
+            {
+                Assert.Equal(TestApiKey.ClientName, c.ChangedBy);
+                Assert.InRange(c.ChangedAt, before, DateTime.UtcNow.AddSeconds(5));
+            });
+            Assert.Equal(4, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
+
+            var forOne = await client.GetFromJsonAsync<List<AccountChange>>("/accounts/changes?snam=tst001&limit=5", Ct);
+            Assert.Equal("Joyful", Assert.Single(forOne).NewAccountName);
+
+            // The time is marked as UTC in the JSON.
+            var json = await client.GetStringAsync("/accounts/changes?limit=1", Ct);
+            Assert.Matches("\"changedAt\":\"[0-9T:.-]+Z\"", json);
+        }
+
+        [Fact]
+        public async Task AuditTrail_WithoutItsTable_NoChangeIsSaved()
+        {
+            RequireSqlServer();
+            SqlServerDatabase.Execute("Demo", "DROP TABLE AccountChanges");
+            using var factory = CreateFactory();
+            var client = factory.CreateClientWithApiKey();
+
+            // Each change fails when it tries to write its audit row, and is rolled back.
+            Assert.Equal(HttpStatusCode.InternalServerError, (await client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam = "TST004" }, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, (await client.PatchAsJsonAsync("/accounts/by-snam/TST001", new { accountName = "Joyful" }, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.InternalServerError, (await client.DeleteAsync("/accounts/by-snam/TST002", Ct)).StatusCode);
+
+            Assert.Equal("Happy,Lucky,Good", SqlServerDatabase.Scalar<string>("SELECT STRING_AGG(AccountName, ',') WITHIN GROUP (ORDER BY AccountID) FROM ACCOUNTS"));
+
+            // /health says so too.
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health", Ct)).StatusCode);
+        }
+
+        [Fact]
+        public void UpgradeScript_AddsTheAuditTable()
+        {
+            RequireSqlServer();
+            SqlServerDatabase.Execute("Demo", "DROP TABLE AccountChanges");
+
+            Assert.Contains("Added the AccountChanges table", SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
+            Assert.Equal(0, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
+            Assert.Equal(1, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM sys.indexes WHERE name = 'IX_AccountChanges_Snam'"));
+
+            Assert.Contains("already exists", SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
         }
 
         [Fact]

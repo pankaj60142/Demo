@@ -18,8 +18,15 @@ namespace Demo.Services.Queries
         // Returns the new row, including the AccountID SQL Server gave it.
         public string CreateAccount => "INSERT INTO [dbo].[ACCOUNTS] ([AccountName], [Snam]) OUTPUT INSERTED.[AccountID], INSERTED.[AccountName], INSERTED.[Snam] VALUES (@AccountName, @Snam)";
 
-        public string DeleteAccountBySnam => "DELETE FROM [dbo].[ACCOUNTS] WHERE [Snam] = @Snam";
+        // Returns the deleted rows, for the audit trail.
+        public string DeleteAccountBySnam => "DELETE FROM [dbo].[ACCOUNTS] OUTPUT DELETED.[AccountID], DELETED.[AccountName], DELETED.[Snam] WHERE [Snam] = @Snam";
 
-        public string UpdateAccountNameBySnam => "UPDATE [ACCOUNTS] SET [AccountName] = @NewAccountName WHERE [Snam] = @Snam";
+        // Returns each changed row with its old and new name, for the audit trail.
+        public string UpdateAccountNameBySnam => "UPDATE [dbo].[ACCOUNTS] SET [AccountName] = @NewAccountName OUTPUT INSERTED.[AccountID], INSERTED.[Snam], DELETED.[AccountName] AS [OldAccountName], INSERTED.[AccountName] AS [NewAccountName] WHERE [Snam] = @Snam";
+
+        public string AddAccountChange => "INSERT INTO [dbo].[AccountChanges] ([ChangedAt], [ChangedBy], [Action], [AccountID], [Snam], [OldAccountName], [NewAccountName]) VALUES (SYSUTCDATETIME(), @ChangedBy, @Action, @AccountID, @Snam, @OldAccountName, @NewAccountName)";
+
+        // Newest first. @Snam null means every account.
+        public string GetAccountChanges => "SELECT TOP (@Limit) [Id], [ChangedAt], [ChangedBy], [Action], [AccountID], [Snam], [OldAccountName], [NewAccountName] FROM [dbo].[AccountChanges] WHERE @Snam IS NULL OR [Snam] = @Snam ORDER BY [Id] DESC";
     }
 }

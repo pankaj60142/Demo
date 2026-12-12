@@ -43,6 +43,7 @@ Demo/
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
   Models/UpdateAccountNameRequest.cs # Request body for renaming an account
   Models/CreateAccountRequest.cs     # Request body for adding an account
+  Models/AccountChange.cs            # One row of the audit trail
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
   Services/Repository/               # Dapper repositories (BaseRepository opens the connection)
@@ -106,6 +107,18 @@ CREATE TABLE [dbo].[ACCOUNTS] (
     CONSTRAINT [UQ_ACCOUNTS_Snam] UNIQUE ([Snam])
 )
 
+-- The audit trail: one row for each account the API creates, renames or deletes
+CREATE TABLE [dbo].[AccountChanges] (
+    [Id]             [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    [ChangedAt]      datetime2(3) NOT NULL,   -- UTC
+    [ChangedBy]      varchar(100) NOT NULL,   -- the name of the API key used
+    [Action]         varchar(10)  NOT NULL,   -- Created, Renamed or Deleted
+    [AccountID]      [int]        NOT NULL,
+    [Snam]           varchar(50)  NULL,
+    [OldAccountName] varchar(240) NULL,
+    [NewAccountName] varchar(240) NULL
+)
+
 CREATE TABLE [dbo].[Log] (
     [Id]        [int] IDENTITY(1,1) NOT NULL,
     [Date]      [datetime]    NOT NULL,
@@ -131,7 +144,12 @@ Notes:
 
 #### Updating an existing database
 
-If you made the `Demo` database with an older version of the script, run `Demo DB Upgrade.sql` to bring it up to date. It's safe to run more than once, and it currently adds the unique constraint on Snam:
+If you made the `Demo` database with an older version of the script, run `Demo DB Upgrade.sql` to bring it up to date. It's safe to run more than once. It adds what's missing:
+
+1. The unique constraint on Snam.
+2. The `AccountChanges` table for the [audit trail](#audit-trail). Until it exists, the API can't create, rename or delete accounts, and `/health` reports `Unhealthy`.
+
+
 
 ```bash
 sqlcmd -S localhost\SQLEXPRESS -E -C -b -i "Demo DB Upgrade.sql"
@@ -159,27 +177,32 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 
 ### API keys
 
-Creating, renaming and deleting accounts need an **API key**, sent in the `X-Api-Key` header. Reading accounts, `/health`, `/scalar` and `/openapi` need no key.
+Creating, renaming and deleting accounts need an **API key**, sent in the `X-Api-Key` header, and so does reading the [audit trail](#audit-trail). Reading accounts, `/health`, `/scalar` and `/openapi` need no key.
 
-The keys the API accepts are listed under `Authentication:ApiKeys`. You can list several, for example one per client, so you can replace a key without stopping the others:
+The keys the API accepts are listed under `Authentication:ApiKeys`. Give each client its own key, with a name. The audit trail records which name made each change, and you can replace one client's key without stopping the others:
 
 ```json
 "Authentication": {
-  "ApiKeys": [ "first-key", "second-key" ]
+  "ApiKeys": {
+    "billing-app": "<billing app's key>",
+    "reports":     "<reports team's key>"
+  }
 }
 ```
 
+Names can be up to 100 characters. Keys can also be listed without names (`"ApiKeys": [ "<key>" ]`), in which case the audit trail names them after their position: `ApiKeys:0`, `ApiKeys:1` and so on.
+
 - `appsettings.json` lists **no keys**, so until you add one, nobody can change accounts (the app logs a warning at startup). Reading still works.
-- `appsettings.Development.json` lists `local-dev-api-key`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. It's in the repository, so only use it locally.
+- `appsettings.Development.json` lists the key `local-dev-api-key`, named `local-dev`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. It's in the repository, so only use it locally.
 - Keys are case-sensitive and are checked on every request, so adding or removing one in `appsettings.json` takes effect without a restart.
 
-Don't commit real keys. Set them with environment variables instead, where `__0`, `__1` and so on number the keys:
+Don't commit real keys. Set them with environment variables instead. The last part of the variable name is the key's name; use letters, digits and underscores so every shell accepts it:
 
 ```bash
 # macOS / Linux
-export Authentication__ApiKeys__0="<a long random value>"
+export Authentication__ApiKeys__billing_app="<a long random value>"
 # Windows PowerShell
-$env:Authentication__ApiKeys__0 = "<a long random value>"
+$env:Authentication__ApiKeys__billing_app = "<a long random value>"
 ```
 
 To make a random key: `openssl rand -base64 32`, or in PowerShell 7 `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
@@ -236,6 +259,7 @@ Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, an
 | GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. |
 | GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
 | PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
+| GET    | `/accounts/changes` 🔑 | Lists who created, renamed or deleted accounts, newest first (see [Audit trail](#audit-trail)). Optional `snam` (any case) and `limit` (1 to 500, default 50); `400` otherwise. |
 | DELETE | `/accounts/by-snam/{snam}` 🔑 | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. |
 
 A `400` from these endpoints is a [validation problem](https://www.rfc-editor.org/rfc/rfc9457) with an `errors` entry for each bad value, for example:
@@ -260,9 +284,31 @@ The original endpoints still work exactly as before, so existing clients don't b
 
 On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
+### Audit trail
+
+Every account the API creates, renames or deletes gets a row in the `AccountChanges` table. The row records when (UTC), which API key by name, what happened (`Created`, `Renamed` or `Deleted`), the account's ID and Snam, and its name before and after. This covers the old `PUT /Account/UpdateAccount` too. A request that changes nothing (renaming to the same name, an unknown Snam, a Snam that's taken) adds no row.
+
+With SQL Server, the change and its row are saved in one transaction: if the row can't be written, the change isn't saved either, and the API returns `500`. With the in-memory database, the trail is kept in memory and lost when the app stops.
+
+Read it with `GET /accounts/changes` (needs an API key):
+
+```http
+GET https://localhost:44338/accounts/changes?snam=TST001&limit=2
+X-Api-Key: local-dev-api-key
+```
+
+```json
+[
+  { "id": 14, "changedAt": "2026-12-12T15:04:02.109Z", "changedBy": "local-dev", "action": "Renamed",
+    "accountID": 1, "snam": "TST001", "oldAccountName": "Joyful", "newAccountName": "Happy" },
+  { "id": 13, "changedAt": "2026-12-12T15:04:02.03Z", "changedBy": "local-dev", "action": "Renamed",
+    "accountID": 1, "snam": "TST001", "oldAccountName": "Happy", "newAccountName": "Joyful" }
+]
+```
+
 ### Health check
 
-`GET /health` returns `Healthy` (`200`) when the API can use its database, and `Unhealthy` (`503`) when it can't. With SQL Server, it connects and reads the `ACCOUNTS` table, so a missing database or table also shows as unhealthy. With the in-memory database, it's always healthy. It's available in every environment, for Docker, load balancers or uptime monitors.
+`GET /health` returns `Healthy` (`200`) when the API can use its database, and `Unhealthy` (`503`) when it can't. With SQL Server, it connects and reads the `ACCOUNTS` and `AccountChanges` tables, so a missing database or table also shows as unhealthy (the app's log says which). With the in-memory database, it's always healthy. It's available in every environment, for Docker, load balancers or uptime monitors.
 
 ### Examples
 
@@ -321,7 +367,7 @@ X-Api-Key: local-dev-api-key
    Also set `apiKey` to a key the API accepts. The default, `local-dev-api-key`, works with Docker Compose and Development. Every request sends it in the `X-Api-Key` header.
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly. **API key** checks that changes without a valid key are refused.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly. **Audit trail** checks that both changes were recorded. **API key** checks that changes without a valid key are refused.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 
@@ -437,7 +483,7 @@ The container uses the **in-memory database** by default, so it works without SQ
 It has **no API key** by default, so it can only read accounts. To create, rename or delete them, give it one:
 
 ```bash
-docker run --rm -p 8080:8080 -e Authentication__ApiKeys__0="<your key>" demo-api
+docker run --rm -p 8080:8080 -e Authentication__ApiKeys__my_app="<your key>" demo-api
 ```
 
 The **Scalar page and OpenAPI description** are only turned on in Development. To use them in the container:

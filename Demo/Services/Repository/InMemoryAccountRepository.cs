@@ -13,6 +13,7 @@ namespace Demo.Services.Repository
         private static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
         private readonly object _lock = new();
         private int _nextId = 4; // like an IDENTITY column: IDs of deleted accounts aren't reused
+        private readonly List<AccountChange> _changes = new(); // the audit trail, oldest first
         private readonly List<Account> _accounts = new()
         {
             new Account { AccountID = 1, AccountName = "Happy", Snam = "TST001" },
@@ -56,19 +57,20 @@ namespace Demo.Services.Repository
             }
         }
 
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam)
+        public Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
         {
             lock (_lock)
             {
                 foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam)))
                 {
+                    AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
                     account.AccountName = newAccountName;
                 }
             }
             return Task.CompletedTask;
         }
 
-        public Task<Account> CreateAccount(string accountName, string snam)
+        public Task<Account> CreateAccount(string accountName, string snam, string changedBy)
         {
             lock (_lock)
             {
@@ -79,17 +81,55 @@ namespace Demo.Services.Repository
                 }
                 var account = new Account { AccountID = _nextId++, AccountName = accountName, Snam = snam };
                 _accounts.Add(account);
+                AddChange(changedBy, AccountChange.Created, account, null, accountName);
                 return Task.FromResult(Copy(account));
             }
         }
 
-        public Task<int> DeleteAccountBySnam(string snam)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy)
         {
             lock (_lock)
             {
+                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam)))
+                {
+                    AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
+                }
                 return Task.FromResult(_accounts.RemoveAll(a => IgnoreCase.Equals(a.Snam, snam)));
             }
         }
+
+        public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit)
+        {
+            lock (_lock)
+            {
+                var changes = _changes.Where(c => snam is null || IgnoreCase.Equals(c.Snam, snam))
+                                      .OrderByDescending(c => c.Id)
+                                      .Take(limit)
+                                      .Select(Copy)
+                                      .ToList();
+                return Task.FromResult<IEnumerable<AccountChange>>(changes);
+            }
+        }
+
+        // Call while holding _lock.
+        private void AddChange(string changedBy, string action, Account account, string oldName, string newName) =>
+            _changes.Add(new AccountChange
+            {
+                Id = _changes.Count + 1,
+                ChangedAt = DateTime.UtcNow,
+                ChangedBy = changedBy,
+                Action = action,
+                AccountID = account.AccountID,
+                Snam = account.Snam,
+                OldAccountName = oldName,
+                NewAccountName = newName,
+            });
+
+        private static AccountChange Copy(AccountChange c) => new()
+        {
+            Id = c.Id, ChangedAt = c.ChangedAt, ChangedBy = c.ChangedBy, Action = c.Action,
+            AccountID = c.AccountID, Snam = c.Snam, OldAccountName = c.OldAccountName, NewAccountName = c.NewAccountName,
+        };
 
         // Hand out copies so callers can't change the stored data without going through Update.
         private static Account Copy(Account account) =>

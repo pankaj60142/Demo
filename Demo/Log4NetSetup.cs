@@ -11,13 +11,15 @@ namespace Demo
 {
     public static class Log4NetSetup
     {
+        public const string TestingEnvironment = "Testing";
+
         private const string DatabaseAppender = "AdoNetAppender";
 
         // Load log4net settings once at startup instead of on every request.
         // Skipped in the "Testing" environment so tests don't try to write logs to SQL Server.
         public static void Configure(IWebHostEnvironment env, IConfiguration configuration, bool inMemoryDatabase)
         {
-            if (env.IsEnvironment("Testing"))
+            if (env.IsEnvironment(TestingEnvironment))
             {
                 return;
             }

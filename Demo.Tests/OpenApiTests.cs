@@ -36,7 +36,7 @@ namespace Demo.Tests
             Assert.Equal(new[]
             {
                 "/Account/GetAccount", "/Account/GetAllAccounts", "/Account/UpdateAccount",
-                "/accounts", "/accounts/by-snam/{snam}", "/accounts/search", "/accounts/{id}",
+                "/accounts", "/accounts/by-snam/{snam}", "/accounts/changes", "/accounts/search", "/accounts/{id}",
             }, paths);
 
             // The old endpoints are marked deprecated; the new ones aren't.
@@ -78,7 +78,7 @@ namespace Demo.Tests
             }
             Assert.Equal(new[]
             {
-                "DELETE /accounts/by-snam/{snam}", "PATCH /accounts/by-snam/{snam}", "POST /accounts", "PUT /Account/UpdateAccount",
+                "DELETE /accounts/by-snam/{snam}", "GET /accounts/changes", "PATCH /accounts/by-snam/{snam}", "POST /accounts", "PUT /Account/UpdateAccount",
             }, needsKey.OrderBy(x => x, System.StringComparer.Ordinal));
         }
 
