@@ -17,7 +17,7 @@ Create a Web API in .NET that does the following:
 |---------------|----------------------------------------------|
 | Framework     | ASP.NET Core Web API, .NET 11 (`net11.0`)    |
 | Data access   | Dapper + Microsoft.Data.SqlClient            |
-| Database      | SQL Server / SQL Server Express              |
+| Database      | SQL Server / SQL Server Express, or in-memory |
 | Logging       | log4net with the ADO.NET appender (`Log` table) |
 | API docs      | Swashbuckle (Swagger UI)                     |
 
@@ -25,6 +25,7 @@ Create a Web API in .NET that does the following:
 
 ```
 Demo.sln
+Dockerfile                      # Container image (uses the in-memory database by default)
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables
@@ -34,18 +35,50 @@ Demo/
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
   Services/Repository/               # Dapper repositories (BaseRepository opens the connection)
+                                     # and InMemoryAccountRepository
   Services/Queries/DataContext.cs    # SQL queries
   Services/Helper/Helper.cs          # Input trimming/validation
   appsettings.json                   # Connection strings
   Log4Net.config                     # log4net configuration
 Demo.Tests/
   AccountApiTests.cs                 # xUnit API tests for all three endpoints
-  FakeAccountRepository.cs           # In-memory stand-in for SQL Server
+  FakeAccountRepository.cs           # Test double used by AccountApiTests
+  InMemory*Tests.cs                  # Tests for the in-memory database option
 ```
 
 ## Database
 
-The API needs SQL Server. It doesn't have an in-memory database option.
+The API can store accounts in **SQL Server** (the default) or **in memory**. Choose with the `Database:Provider` setting.
+
+### In-memory database (no SQL Server needed)
+
+Set `Database:Provider` to `InMemory` in `Demo/appsettings.json`:
+
+```json
+"Database": {
+  "Provider": "InMemory"
+}
+```
+
+Or leave the file alone and set an environment variable for one run:
+
+```bash
+# macOS / Linux
+Database__Provider=InMemory dotnet run --project Demo
+
+# Windows PowerShell
+$env:Database__Provider = "InMemory"; dotnet run --project Demo
+```
+
+In in-memory mode:
+- The API starts with the three sample accounts (Happy, Lucky, Good).
+- Updates last until the app stops. Every restart begins again from the sample data.
+- Searches ignore case, the same as SQL Server's default collation.
+- Logs go only to `Logs/WebApp.log`. The `Log` table isn't used.
+
+An unknown value (anything other than `SqlServer` or `InMemory`) stops the app at startup with a clear error.
+
+### SQL Server
 
 `Demo DB Script.sql` creates the `Demo` database with these tables:
 
@@ -98,7 +131,8 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 ## Prerequisites
 
 - [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine, updated to a version that supports .NET 11) with the **ASP.NET and web development** workload, or the [.NET 11 SDK](https://dotnet.microsoft.com/download) if you're using the command line
-- [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) (or any SQL Server edition)
+- [SQL Server Express](https://www.microsoft.com/sql-server/sql-server-downloads) (or any SQL Server edition). Not needed if you use the in-memory database.
+- [Docker](https://www.docker.com/) (optional; only to run the API in a container)
 - [Postman](https://www.postman.com/downloads/) (optional; you can use Swagger UI instead)
 
 ## Steps to run the API
@@ -176,6 +210,46 @@ In Visual Studio, open **Test Explorer** and choose **Run All**.
 1. Restores packages and fails if any NuGet package (including indirect ones) has a known vulnerability.
 2. Builds the solution in Release mode.
 3. Runs the tests.
+4. Builds the Docker image.
+
+## Running in Docker
+
+The `Dockerfile` builds the API with the .NET 11 SDK image and runs it on the smaller ASP.NET runtime image, as a non-root user on port 8080.
+
+```bash
+docker build -t demo-api .
+docker run --rm -p 8080:8080 demo-api
+```
+
+Then open `http://localhost:8080/Account/GetAllAccounts`.
+
+The container uses the **in-memory database** by default, so it works without SQL Server.
+
+**Swagger UI** is only turned on in Development. To use it in the container:
+
+```bash
+docker run --rm -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Development demo-api
+```
+
+Then open `http://localhost:8080/swagger`.
+
+### Using SQL Server from the container
+
+`localhost` and Windows authentication (`Trusted_Connection`) don't work from inside a Linux container. Use SQL Server authentication and `host.docker.internal` to reach SQL Server on your machine (SQL Server must accept TCP connections):
+
+```bash
+docker run --rm -p 8080:8080 \
+  -e Database__Provider=SqlServer \
+  -e ConnectionStrings__DemoConnection="Server=host.docker.internal,1433;Database=demo;User Id=<user>;Password=<password>;TrustServerCertificate=True;" \
+  demo-api
+```
+
+The log4net `Log` table appender reads its connection string straight from `appsettings.json` and ignores environment variables. To log to the `Log` table from the container, mount your own `appsettings.json`:
+
+```bash
+docker run --rm -p 8080:8080 -e Database__Provider=SqlServer \
+  -v "$(pwd)/appsettings.docker.json:/app/appsettings.json:ro" demo-api
+```
 
 ## Logging
 

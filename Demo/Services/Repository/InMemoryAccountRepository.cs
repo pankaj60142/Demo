@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace Demo.Services.Repository
+{
+    // Keeps accounts in memory instead of SQL Server. Used when Database:Provider is "InMemory".
+    // Data starts with the sample rows from the README and is lost when the app stops.
+    // Matching follows SQL Server's default (case-insensitive) collation, like the queries in DataContext.
+    public class InMemoryAccountRepository : IAccountRepository
+    {
+        private static readonly StringComparer IgnoreCase = StringComparer.OrdinalIgnoreCase;
+        private readonly object _lock = new();
+        private readonly List<Account> _accounts = new()
+        {
+            new Account { AccountID = 1, AccountName = "Happy", Snam = "TST001" },
+            new Account { AccountID = 2, AccountName = "Lucky", Snam = "TST002" },
+            new Account { AccountID = 3, AccountName = "Good", Snam = "TST003" },
+        };
+
+        public Task<IEnumerable<Account>> GetAllAccounts()
+        {
+            lock (_lock)
+            {
+                return Task.FromResult<IEnumerable<Account>>(_accounts.Select(Copy).ToList());
+            }
+        }
+
+        public ValueTask<Account> GetAccount(string searchInput)
+        {
+            lock (_lock)
+            {
+                var match = _accounts.FirstOrDefault(a =>
+                    IgnoreCase.Equals(a.AccountID.ToString(), searchInput) ||
+                    IgnoreCase.Equals(a.AccountName, searchInput) ||
+                    IgnoreCase.Equals(a.Snam, searchInput));
+                return ValueTask.FromResult(Copy(match));
+            }
+        }
+
+        public ValueTask<Account> GetAccountBySnam(string snam)
+        {
+            lock (_lock)
+            {
+                return ValueTask.FromResult(Copy(_accounts.FirstOrDefault(a => IgnoreCase.Equals(a.Snam, snam))));
+            }
+        }
+
+        public Task UpdateAccountNameBySnam(string newAccountName, string snam)
+        {
+            lock (_lock)
+            {
+                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && !IgnoreCase.Equals(a.AccountName, newAccountName)))
+                {
+                    account.AccountName = newAccountName;
+                }
+            }
+            return Task.CompletedTask;
+        }
+
+        // Hand out copies so callers can't change the stored data without going through Update.
+        private static Account Copy(Account account) =>
+            account is null ? null : new Account { AccountID = account.AccountID, AccountName = account.AccountName, Snam = account.Snam };
+    }
+}

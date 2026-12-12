@@ -37,3 +37,6 @@ jobs:
 
       - name: Test
         run: dotnet test --solution Demo.sln --configuration Release --no-build
+
+      - name: Build Docker image
+        run: docker build -t demo-api .
