@@ -1,4 +1,4 @@
-# Demo
+# Demo 
 
 A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. When the app runs in Development, it serves an OpenAPI description of the API and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
 
