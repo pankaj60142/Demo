@@ -25,6 +25,8 @@ Create a Web API in .NET that does the following:
 
 ```
 Demo.sln
+global.json                     # .NET SDK version and test runner settings
+.github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables
 Demo.postman_collection.json    # Postman requests for every endpoint
 Demo/
@@ -36,6 +38,9 @@ Demo/
   Services/Helper/Helper.cs          # Input trimming/validation
   appsettings.json                   # Connection strings
   Log4Net.config                     # log4net configuration
+Demo.Tests/
+  AccountApiTests.cs                 # xUnit API tests for all three endpoints
+  FakeAccountRepository.cs           # In-memory stand-in for SQL Server
 ```
 
 ## Database
@@ -123,10 +128,10 @@ The base route is `/Account`.
 | Method | Route                     | Query parameters               | Description |
 |--------|---------------------------|--------------------------------|-------------|
 | GET    | `/Account/GetAllAccounts` | none                           | Returns every account. |
-| GET    | `/Account/GetAccount`     | `searchParameter`              | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `400` if the value is empty. |
-| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, and `400` if either value is empty. |
+| GET    | `/Account/GetAccount`     | `searchParameter`              | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
+| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty. |
 
-If an error occurs, the endpoints log it and return `404`.
+Inputs are trimmed of surrounding spaces. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
 ### Examples
 
@@ -151,6 +156,24 @@ GET https://localhost:44338/Account/GetAccount?searchParameter=Happy
 ```http
 PUT https://localhost:44338/Account/UpdateAccount?newAccountName=Joyful&snam=TST001
 ```
+
+## Running the tests
+
+The `Demo.Tests` project runs the API in memory and replaces the SQL Server repository with an in-memory fake, so no database is needed.
+
+```bash
+dotnet test --solution Demo.sln
+```
+
+In Visual Studio, open **Test Explorer** and choose **Run All**.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push to `master` and on every pull request. It:
+
+1. Restores packages and fails if any NuGet package (including indirect ones) has a known vulnerability.
+2. Builds the solution in Release mode.
+3. Runs the tests.
 
 ## Logging
 
