@@ -1,12 +1,10 @@
 ﻿using Demo.Services.Helper;
-using Demo.Services.Repository;
 using Demo.Services.Services;
 using log4net;
-using log4net.Repository;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
 using System;
-using System.IO;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Threading.Tasks;
 
@@ -17,101 +15,115 @@ namespace Demo.Controllers
     [Route("[Controller]")]
     public class AccountController : ControllerBase
     {
-
-        private readonly ILogger<AccountController> _logger;
         private readonly IAccountService _accountService;
         private readonly IHelper _helper;
         private static readonly ILog _log = LogManager.GetLogger(MethodBase.GetCurrentMethod().DeclaringType);
-        private readonly ILoggerRepository _repository = LogManager.GetRepository(Assembly.GetCallingAssembly());
-        private readonly FileInfo fileInfo = new FileInfo(@"log4net.config");
-        
 
-        public AccountController(ILogger<AccountController> logger, IAccountService accountService, IHelper helper)
+        public AccountController(IAccountService accountService, IHelper helper)
         {
-            _logger = logger;
             _accountService = accountService;
             _helper = helper;
         }
 
         [HttpGet]
         [Route("GetAllAccounts")]
-        public async Task<ActionResult<Account>> GetAllAccounts()
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult<IEnumerable<Account>>> GetAllAccounts()
         {
             try
-            {                
-                log4net.Config.XmlConfigurator.Configure(_repository, fileInfo); 
-                
+            {
                 _log.Info("Get All Accounts Action start");
                 var accounts = await _accountService.GetAllAccounts();
                 _log.Info("Get All Accounts Action finished");
 
                 return Ok(accounts);
             }
-            catch(Exception ex)
+            catch (Exception ex)
             {
-                _log.Error(ex.Message);
-                return NotFound();
-            }         
+                return ServerError(ex);
+            }
         }
+
         [HttpGet]
         [Route("GetAccount")]
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<Account>> GetAccount(string searchParameter)
         {
+            var search = _helper.ValidateInput(searchParameter);
+            if (string.IsNullOrEmpty(search))
+            {
+                return BadRequest();
+            }
+
             try
             {
-                if (!string.IsNullOrEmpty(searchParameter))
+                _log.Info("Get Account Action start");
+                var account = await _accountService.GetAccount(search);
+                _log.Info("Get Account Action finished");
+
+                if (account is null)
                 {
-                    log4net.Config.XmlConfigurator.Configure(_repository, fileInfo);
-
-                    _log.Info("Get Account Action start");
-                    var account = await _accountService.GetAccount(_helper.ValidateInput(searchParameter));
-                    _log.Info("Get Account Action finished");
-
-                    return Ok(account);
+                    return NotFound();
                 }
-                return BadRequest();
+                return Ok(account);
             }
             catch (Exception ex)
             {
-                _log.Error(ex.Message);
-                return NotFound();
+                return ServerError(ex);
             }
         }
+
         [HttpPut]
         [Route("UpdateAccount")]
-        public async Task<ActionResult<Account>> UpdateAccount(string newAccountName, string snam)
+        [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(StatusCodes.Status500InternalServerError)]
+        public async Task<ActionResult> UpdateAccount(string newAccountName, string snam)
         {
+            var validNewAccountName = _helper.ValidateInput(newAccountName);
+            var validSnam = _helper.ValidateInput(snam);
+            if (string.IsNullOrEmpty(validNewAccountName) || string.IsNullOrEmpty(validSnam))
+            {
+                return BadRequest();
+            }
+
             try
             {
-                if (!string.IsNullOrEmpty(newAccountName) && !string.IsNullOrEmpty(snam))
+                var account = await _accountService.GetAccountBySnam(validSnam);
+                if (account is null)
                 {
-                    log4net.Config.XmlConfigurator.Configure(_repository, fileInfo);
-                    //  Validate Inputs
-                    var validNewAccountName = _helper.ValidateInput(newAccountName);
-                    var validsnam = _helper.ValidateInput(snam);
+                    return NotFound();
+                }
 
-                    // Check for Empty Input
-                    if (!string.IsNullOrEmpty(newAccountName) && !string.IsNullOrEmpty(snam))
-                    {
-                        var account = await _accountService.GetAccount(validsnam);
-                        if (!string.Equals(_helper.ValidateInput(account.AccountName), validNewAccountName))
-                        {
-                            _log.Info("Update Account Action start");
-                            await _accountService.UpdateAccountNameBySnam(validNewAccountName, snam);
-                            _log.Info("Update Account Action finished");
-
-                            return Ok();
-                        }
-                    }
+                // Nothing to change: the account already has this name.
+                if (string.Equals(_helper.ValidateInput(account.AccountName), validNewAccountName))
+                {
                     return NoContent();
                 }
-                return BadRequest();
+
+                _log.Info("Update Account Action start");
+                await _accountService.UpdateAccountNameBySnam(validNewAccountName, validSnam);
+                _log.Info("Update Account Action finished");
+
+                return Ok();
             }
             catch (Exception ex)
             {
-                _log.Error(ex.Message);
-                return NotFound();
+                return ServerError(ex);
             }
+        }
+
+        private ObjectResult ServerError(Exception ex)
+        {
+            _log.Error(ex.Message, ex);
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                           title: "An error occurred while processing the request.");
         }
     }
 }

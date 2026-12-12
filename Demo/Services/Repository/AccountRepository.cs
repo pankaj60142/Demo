@@ -41,5 +41,11 @@ namespace Demo.Services.Repository
                return query;
            });
         }
+
+        public async ValueTask<Account> GetAccountBySnam(string snam)
+        {
+            return await WithConnection(async conn =>
+                await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountBySnam, new { Snam = snam }));
+        }
     }
 }

@@ -22,9 +22,13 @@ namespace Demo.Services
         {
             return _accountRepository.GetAccount(searchInput);
         }
+        public ValueTask<Account> GetAccountBySnam(string snam)
+        {
+            return _accountRepository.GetAccountBySnam(snam);
+        }
         public Task UpdateAccountNameBySnam(string newAccountName, string snam)
         {
             return _accountRepository.UpdateAccountNameBySnam(newAccountName, snam);
-;       }
+        }
     }
 }

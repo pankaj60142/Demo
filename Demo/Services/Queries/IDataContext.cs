@@ -9,6 +9,7 @@ namespace Demo.Services.Queries
     {
         string GetAllAccounts { get; }
         string GetAccount { get; }
+        string GetAccountBySnam { get; }
         string UpdateAccountNameBySnam { get; }
     }
 }
