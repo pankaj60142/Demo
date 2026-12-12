@@ -172,7 +172,7 @@ The base route is `/Account`.
 |--------|---------------------------|--------------------------------|-------------|
 | GET    | `/Account/GetAllAccounts` | none                           | Returns every account. |
 | GET    | `/Account/GetAccount`     | `searchParameter`              | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
-| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty. |
+| PUT    | `/Account/UpdateAccount`  | `newAccountName`, `snam`       | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
 
 Inputs are trimmed of surrounding spaces. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
 
@@ -210,6 +210,21 @@ dotnet test --solution Demo.sln
 
 In Visual Studio, open **Test Explorer** and choose **Run All**.
 
+### SQL Server tests
+
+`SqlServerTests` run against a real SQL Server. They drop and recreate the `Demo` database from `Demo DB Script.sql`, then test the API's queries and the rows log4net writes to the `Log` table. They're skipped unless the `DEMO_TEST_SQL_SERVER` environment variable holds a connection string (without a database name) for a SQL Server login that can create databases:
+
+```bash
+DEMO_TEST_SQL_SERVER="Server=localhost,1433;User Id=sa;Password=<password>;TrustServerCertificate=True;" \
+  dotnet test --solution Demo.sln
+```
+
+> ⚠️ These tests **delete the `Demo` database** on that server. Use a throwaway instance, for example SQL Server in Docker:
+>
+> ```bash
+> docker run -d -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Express -e MSSQL_SA_PASSWORD="<password>" mcr.microsoft.com/mssql/server:2025-latest
+> ```
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on every push to `master` and on every pull request. It:
@@ -218,6 +233,12 @@ In Visual Studio, open **Test Explorer** and choose **Run All**.
 2. Builds the solution in Release mode.
 3. Runs the tests.
 4. Builds the Docker image.
+
+A second job, `sql-server-tests`, starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
+
+### Dependency updates
+
+`.github/dependabot.yml` has Dependabot check weekly for updates to NuGet packages, GitHub Actions and the Docker base images, and open a pull request for each. Minor and patch NuGet updates are grouped into one pull request. CI runs on every one.
 
 ## Running in Docker
 
@@ -248,19 +269,19 @@ Then open `http://localhost:8080/scalar` (or `http://localhost:8080/openapi/v1.j
 docker run --rm -p 8080:8080 \
   -e Database__Provider=SqlServer \
   -e ConnectionStrings__DemoConnection="Server=host.docker.internal,1433;Database=demo;User Id=<user>;Password=<password>;TrustServerCertificate=True;" \
+  -e ConnectionStrings__log4net="Server=host.docker.internal,1433;Database=demo;User Id=<user>;Password=<password>;TrustServerCertificate=True;" \
   demo-api
 ```
 
-The log4net `Log` table appender reads its connection string straight from `appsettings.json` and ignores environment variables. To log to the `Log` table from the container, mount your own `appsettings.json`:
-
-```bash
-docker run --rm -p 8080:8080 -e Database__Provider=SqlServer \
-  -v "$(pwd)/appsettings.docker.json:/app/appsettings.json:ro" demo-api
-```
+`ConnectionStrings__log4net` is the connection log4net uses to write to the `Log` table.
 
 ## Logging
 
-Every action writes start/finish messages, and any errors, to the `Log` table through log4net (`Demo/Log4Net.config`). To see recent entries, run:
+Every action writes start/finish messages, and any errors, to the `Log` table through log4net (`Demo/Log4Net.config`). For errors, the `Exception` column holds the full exception and stack trace; for other entries it's `NULL`.
+
+log4net uses the `ConnectionStrings:log4net` setting, so it can be changed the same ways as the API's own connection string (in `appsettings.json` or with the `ConnectionStrings__log4net` environment variable).
+
+To see recent entries, run:
 
 ```sql
 SELECT TOP 50 * FROM [dbo].[Log] ORDER BY [Date] DESC

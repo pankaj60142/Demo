@@ -40,3 +40,39 @@ jobs:
 
       - name: Build Docker image
         run: docker build -t demo-api .
+
+  sql-server-tests:
+    runs-on: ubuntu-latest
+
+    # A throwaway SQL Server that exists only for this job.
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2025-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Express
+          MSSQL_SA_PASSWORD: Ci_Only_Passw0rd_123
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Ci_Only_Passw0rd_123 -C -b -Q 'SELECT 1'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DEMO_TEST_SQL_SERVER: "Server=localhost,1433;User Id=sa;Password=Ci_Only_Passw0rd_123;TrustServerCertificate=True;"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build Demo.sln --configuration Release
+
+      - name: SQL Server tests (database script, queries, Log table)
+        run: dotnet test --solution Demo.sln --configuration Release --no-build -- --filter-class "Demo.Tests.SqlServerTests"
