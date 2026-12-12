@@ -165,7 +165,12 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 ## Steps to run the API
 
 1. Install the prerequisites above.
-2. In SQL Server, create a database named `Demo` and its tables by running `Demo DB Script.sql`. Then add the sample rows.
+2. In SQL Server, create the `Demo` database, its tables and the sample rows by running `Demo DB Script.sql`.
+
+   **Already have a `Demo` database from an earlier version?** If you use your own SQL Server Express database, run this once against it instead (see [Updating an existing database](#updating-an-existing-database)):
+   ```bash
+   sqlcmd -S localhost\SQLEXPRESS -E -C -b -i "Demo DB Upgrade.sql"
+   ```
 3. Clone the repository (or download it as a ZIP):
    ```bash
    git clone https://github.com/pankaj60142/Demo.git
