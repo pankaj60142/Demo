@@ -1,0 +1,68 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace Demo.Tests
+{
+    public class OpenApiTests
+    {
+        // The in-memory database keeps these tests away from SQL Server (including log4net's Log table).
+        private static WebApplicationFactory<Program> CreateFactory(string environment) =>
+            new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment(environment);
+                builder.ConfigureAppConfiguration(config =>
+                    config.AddInMemoryCollection(new Dictionary<string, string> { ["Database:Provider"] = "InMemory" }));
+            });
+
+        [Fact]
+        public async Task Development_ServesOpenApiDocumentForAllEndpoints()
+        {
+            using var factory = CreateFactory("Development");
+            var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/openapi/v1.json", TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            Assert.Equal("Demo", doc.RootElement.GetProperty("info").GetProperty("title").GetString());
+            var paths = doc.RootElement.GetProperty("paths").EnumerateObject().Select(p => p.Name).ToList();
+            Assert.Equal(new[] { "/Account/GetAllAccounts", "/Account/GetAccount", "/Account/UpdateAccount" }, paths);
+
+            var update = doc.RootElement.GetProperty("paths").GetProperty("/Account/UpdateAccount").GetProperty("put");
+            var statusCodes = update.GetProperty("responses").EnumerateObject().Select(r => r.Name);
+            Assert.Equal(new[] { "200", "204", "400", "404", "500" }, statusCodes.OrderBy(c => c));
+        }
+
+        [Fact]
+        public async Task Development_ServesScalarPage()
+        {
+            using var factory = CreateFactory("Development");
+            var client = factory.CreateClient();
+
+            var response = await client.GetAsync("/scalar", TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("Demo API", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        }
+
+        [Theory]
+        [InlineData("/openapi/v1.json")]
+        [InlineData("/scalar")]
+        public async Task Production_DoesNotServeApiDocs(string url)
+        {
+            using var factory = CreateFactory("Production");
+            var client = factory.CreateClient();
+
+            var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+    }
+}
