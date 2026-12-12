@@ -64,5 +64,45 @@ namespace Demo.Tests
 
             Assert.Equal("Happy", (await _repository.GetAccountBySnam("TST001")).AccountName);
         }
+
+        [Fact]
+        public async Task CreateAccount_AddsItWithTheNextId()
+        {
+            var account = await _repository.CreateAccount("Brave", "TST004");
+
+            Assert.Equal((4, "Brave", "TST004"), (account.AccountID, account.AccountName, account.Snam));
+            Assert.Equal(4, (await _repository.GetAccountBySnam("tst004")).AccountID);
+        }
+
+        [Theory]
+        [InlineData("TST001")]
+        [InlineData("tst001")]
+        public async Task CreateAccount_SnamTaken_Throws(string snam)
+        {
+            var ex = await Assert.ThrowsAsync<DuplicateSnamException>(() => _repository.CreateAccount("Brave", snam));
+
+            Assert.Equal(snam, ex.Snam);
+            Assert.Equal(3, (await _repository.GetAllAccounts()).Count());
+        }
+
+        [Fact]
+        public async Task DeleteAccountBySnam_RemovesOnlyThatAccount()
+        {
+            Assert.Equal(1, await _repository.DeleteAccountBySnam("tst002"));
+            Assert.Equal(0, await _repository.DeleteAccountBySnam("TST002"));
+
+            Assert.Equal(new[] { "TST001", "TST003" }, (await _repository.GetAllAccounts()).Select(a => a.Snam));
+        }
+
+        [Fact]
+        public async Task DeletedIdsAreNotReused()
+        {
+            var first = await _repository.CreateAccount("Brave", "TST004");
+            await _repository.DeleteAccountBySnam("TST004");
+
+            var second = await _repository.CreateAccount("Brave", "TST004");
+
+            Assert.Equal(first.AccountID + 1, second.AccountID);
+        }
     }
 }

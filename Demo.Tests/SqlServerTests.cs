@@ -134,6 +134,86 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task NewApi_CreatesAndDeletesAccounts()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClient();
+
+            var created = await client.PostAsJsonAsync("/accounts", new { accountName = " Brave ", snam = " TST004 " }, Ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var account = await created.Content.ReadFromJsonAsync<Account>(Ct);
+            Assert.Equal((4, "Brave", "TST004"), (account.AccountID, account.AccountName, account.Snam));
+            Assert.Equal("/accounts/4", created.Headers.Location.AbsolutePath);
+            Assert.Equal("Brave", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE AccountID = 4"));
+
+            // Taken, including in another case.
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync("/accounts", new { accountName = "x", snam = "tst004" }, Ct)).StatusCode);
+            Assert.Equal(4, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
+
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync("/accounts/by-snam/tst004", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/accounts/by-snam/TST004", Ct)).StatusCode);
+            Assert.Equal("TST001,TST002,TST003", SqlServerDatabase.Scalar<string>("SELECT STRING_AGG(Snam, ',') WITHIN GROUP (ORDER BY AccountID) FROM ACCOUNTS"));
+        }
+
+        [Fact]
+        public void Script_MakesSnamUnique_IgnoringCase()
+        {
+            RequireSqlServer();
+
+            var ex = Assert.Throws<Microsoft.Data.SqlClient.SqlException>(() =>
+                SqlServerDatabase.Execute("Demo", "INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Copy', 'tst001')"));
+
+            Assert.Equal(2627, ex.Number);
+            Assert.Equal(3, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
+        }
+
+        [Fact]
+        public async Task Repository_InsertRejectedByTheConstraint_ThrowsDuplicateSnam()
+        {
+            RequireSqlServer();
+            // The service checks whether a Snam is taken before inserting, but two requests can
+            // both pass that check. Then the constraint rejects the second insert, and the
+            // repository must report it as a duplicate (which the API turns into 409, not 500).
+            // Calling the repository directly skips the service's check.
+            var repository = new Demo.Services.Repository.AccountRepository(
+                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>
+                {
+                    ["ConnectionStrings:DemoConnection"] = SqlServerDatabase.ConnectionString("Demo"),
+                }).Build(),
+                new Demo.Services.Queries.DataContext());
+
+            var ex = await Assert.ThrowsAsync<Demo.Services.Repository.DuplicateSnamException>(() => repository.CreateAccount("Copy", "TST001"));
+
+            Assert.Equal("TST001", ex.Snam);
+            Assert.Equal(3, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
+        }
+
+        [Fact]
+        public void UpgradeScript_AddsTheConstraint_OnlyOnceDuplicatesAreFixed()
+        {
+            RequireSqlServer();
+            // An older database: no constraint, and two accounts sharing a Snam.
+            SqlServerDatabase.Execute("Demo", """
+                ALTER TABLE ACCOUNTS DROP CONSTRAINT UQ_ACCOUNTS_Snam;
+                INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('Copy', 'tst002');
+                """);
+            const string HasConstraint = "SELECT CASE WHEN OBJECT_ID(N'dbo.UQ_ACCOUNTS_Snam', N'UQ') IS NULL THEN 0 ELSE 1 END";
+
+            var ex = Assert.Throws<Microsoft.Data.SqlClient.SqlException>(() => SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
+            Assert.Contains("share a Snam", ex.Message);
+            Assert.Equal(0, SqlServerDatabase.Scalar<int>(HasConstraint));
+            Assert.Equal(4, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM ACCOUNTS"));
+
+            SqlServerDatabase.Execute("Demo", "DELETE FROM ACCOUNTS WHERE AccountName = 'Copy'");
+            Assert.Contains("Added the unique constraint", SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
+            Assert.Equal(1, SqlServerDatabase.Scalar<int>(HasConstraint));
+
+            // Running it again changes nothing.
+            Assert.Contains("already unique", SqlServerDatabase.RunScript("Demo DB Upgrade.sql"));
+        }
+
+        [Fact]
         public async Task OldApi_CaseOnlyRename_IsSaved()
         {
             RequireSqlServer();

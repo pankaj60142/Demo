@@ -11,6 +11,8 @@ namespace Demo.Services.Services
         ValueTask<Account> GetAccountBySnam(string snam);
         Task UpdateAccountNameBySnam(string newAccountName, string snam);
         Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName);
+        Task<Account> CreateAccount(string accountName, string snam);
+        Task<bool> DeleteAccountBySnam(string snam);
     }
 
     public enum UpdateOutcome

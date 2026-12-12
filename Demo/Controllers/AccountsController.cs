@@ -1,4 +1,5 @@
 using Demo.Services;
+using Demo.Services.Repository;
 using Demo.Services.Services;
 using log4net;
 using Microsoft.AspNetCore.Http;
@@ -99,6 +100,56 @@ namespace Demo.Controllers
             });
         }
 
+        /// <summary>Adds an account.</summary>
+        /// <remarks>Returns the new account, with the AccountID the database gave it, and its URL in the Location header.</remarks>
+        [HttpPost]
+        [Consumes("application/json")]
+        [ProducesResponseType<Account>(StatusCodes.Status201Created)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+        public Task<ActionResult<Account>> Create([FromBody] CreateAccountRequest request)
+        {
+            var name = AccountInput.Clean(request?.AccountName);
+            var snam = AccountInput.Clean(request?.Snam);
+            var badName = Invalid("accountName", AccountInput.CheckAccountName(name, "accountName"));
+            var badSnam = Invalid("snam", AccountInput.CheckSnam(snam, "snam"));
+            if (badName || badSnam)
+            {
+                return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
+            }
+
+            return Run<Account>("Create account", async () =>
+            {
+                try
+                {
+                    var account = await _accountService.CreateAccount(name, snam);
+                    return CreatedAtAction(nameof(GetById), new { id = account.AccountID }, account);
+                }
+                catch (DuplicateSnamException ex)
+                {
+                    return Problem(statusCode: StatusCodes.Status409Conflict, title: "Snam already in use.", detail: ex.Message);
+                }
+            });
+        }
+
+        /// <summary>Deletes the account with this Snam (case-insensitive).</summary>
+        [HttpDelete("by-snam/{snam}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+        public Task<ActionResult> Delete(string snam)
+        {
+            snam = AccountInput.Clean(snam);
+            if (Invalid(nameof(snam), AccountInput.CheckSnam(snam, nameof(snam))))
+            {
+                return Task.FromResult<ActionResult>(ValidationProblem(ModelState));
+            }
+            return Run("Delete account", async () =>
+                await _accountService.DeleteAccountBySnam(snam) ? NoContent() : NotFound());
+        }
+
         private ActionResult OkOrNotFound(Account account) => account is null ? NotFound() : Ok(account);
 
         private bool Invalid(string key, string error)
@@ -112,7 +163,10 @@ namespace Demo.Controllers
         }
 
         // Logs start and finish, and turns unexpected errors into a logged 500.
-        private async Task<ActionResult<T>> Run<T>(string action, Func<Task<ActionResult>> body)
+        private async Task<ActionResult<T>> Run<T>(string action, Func<Task<ActionResult>> body) =>
+            await Run(action, body);
+
+        private async Task<ActionResult> Run(string action, Func<Task<ActionResult>> body)
         {
             try
             {

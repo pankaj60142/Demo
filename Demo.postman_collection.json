@@ -10,6 +10,11 @@
 			"key": "baseUrl",
 			"value": "http://localhost:8080",
 			"type": "string"
+		},
+		{
+			"key": "newAccountId",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -561,6 +566,265 @@
 											"language": "json"
 										}
 									}
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Create and delete",
+					"description": "Adds an account with Snam TST900, then deletes it again.",
+					"item": [
+						{
+							"name": "Create account",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+											"const account = pm.response.json();",
+											"pm.test(\"Returns the new account\", () => {",
+											"    pm.expect(account.accountName).to.eql(\"Brave\");",
+											"    pm.expect(account.snam).to.eql(\"TST900\");",
+											"    pm.expect(account.accountID).to.be.a(\"number\");",
+											"});",
+											"pm.test(\"Location points at it\", () => pm.expect(pm.response.headers.get(\"Location\")).to.match(new RegExp(`/accounts/${account.accountID}$`)));",
+											"// Used by the requests below. IDs are never reused, so it changes on every run.",
+											"pm.collectionVariables.set(\"newAccountId\", account.accountID);"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Brave\",\n  \"snam\": \"TST900\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Get the new account",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Name is Brave\", () => pm.expect(pm.response.json().accountName).to.eql(\"Brave\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{newAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{newAccountId}}"
+									]
+								}
+							}
+						},
+						{
+							"name": "Create - Snam taken, any case (409)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+											"pm.test(\"Says the Snam is in use\", () => pm.expect(pm.response.json().title).to.eql(\"Snam already in use.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Copy\",\n  \"snam\": \"tst900\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Create - missing values (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Reports both values\", () => {",
+											"    const errors = pm.response.json().errors;",
+											"    pm.expect(errors.accountName).to.eql([\"accountName is required.\"]);",
+											"    pm.expect(errors.snam).to.eql([\"snam is required.\"]);",
+											"});"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"\",\n  \"snam\": \" \"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Delete account",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST900",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST900"
+									]
+								}
+							}
+						},
+						{
+							"name": "Delete - already gone (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST900",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST900"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get the deleted account (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{newAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{newAccountId}}"
+									]
 								}
 							}
 						}

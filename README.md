@@ -30,6 +30,7 @@ compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
+Demo DB Upgrade.sql             # Brings a database made by an older script up to date
 Demo.postman_collection.json    # Postman requests and tests for every endpoint
 Demo/
   Program.cs                         # App startup: services, logging, endpoints
@@ -40,6 +41,7 @@ Demo/
   Controllers/AccountsController.cs  # API endpoints (/accounts)
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
   Models/UpdateAccountNameRequest.cs # Request body for renaming an account
+  Models/CreateAccountRequest.cs     # Request body for adding an account
   Models/Account.cs                  # Account model
   Services/AccountService.cs         # Business layer
   Services/Repository/               # Dapper repositories (BaseRepository opens the connection)
@@ -98,7 +100,8 @@ An unknown value (anything other than `SqlServer` or `InMemory`) stops the app a
 CREATE TABLE [dbo].[ACCOUNTS] (
     [AccountID]   [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
     [AccountName] varchar(240) NULL,
-    [Snam]        varchar(50)  NULL
+    [Snam]        varchar(50)  NULL,
+    CONSTRAINT [UQ_ACCOUNTS_Snam] UNIQUE ([Snam])
 )
 
 CREATE TABLE [dbo].[Log] (
@@ -121,7 +124,18 @@ sqlcmd -S localhost\SQLEXPRESS -E -C -i "Demo DB Script.sql"
 Notes:
 - The database files go in your SQL Server instance's default data folder.
 - If a SQL Server login named `DemoUser` exists, the script also adds it to the database as `db_owner`. Otherwise that step is skipped.
-- If a `Demo` database already exists, the `CREATE` statements fail and the sample rows are only added if `ACCOUNTS` is empty. To start fresh, drop the old database first.
+- If a `Demo` database already exists, the `CREATE` statements fail and the sample rows are only added if `ACCOUNTS` is empty. To start fresh, drop the old database first, or bring it up to date as described below.
+- No two accounts may have the same Snam. The comparison ignores case, so `TST001` and `tst001` count as the same. The API finds, renames and deletes accounts by Snam, so a duplicate would make those ambiguous.
+
+#### Updating an existing database
+
+If you made the `Demo` database with an older version of the script, run `Demo DB Upgrade.sql` to bring it up to date. It's safe to run more than once, and it currently adds the unique constraint on Snam:
+
+```bash
+sqlcmd -S localhost\SQLEXPRESS -E -C -b -i "Demo DB Upgrade.sql"
+```
+
+If some accounts already share a Snam, the script lists them and stops without changing anything. Give each its own Snam (or delete the extra ones) and run it again. Until the database is upgraded, the API still refuses to create a duplicate, but only the constraint protects against two requests at the same moment.
 
 ## Configuration
 
@@ -179,10 +193,12 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 | Method | Route | Description |
 |--------|-------|-------------|
 | GET    | `/accounts` | Returns every account. |
+| POST   | `/accounts` | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
 | GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. |
 | GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. |
 | GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
 | PATCH  | `/accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
+| DELETE | `/accounts/by-snam/{snam}` | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. |
 
 A `400` from these endpoints is a [validation problem](https://www.rfc-editor.org/rfc/rfc9457) with an `errors` entry for each bad value, for example:
 
@@ -237,6 +253,17 @@ Content-Type: application/json
 { "accountName": "Joyful" }
 ```
 
+```http
+POST https://localhost:44338/accounts
+Content-Type: application/json
+
+{ "accountName": "Brave", "snam": "TST004" }
+```
+
+```http
+DELETE https://localhost:44338/accounts/by-snam/TST004
+```
+
 ## Postman collection
 
 `Demo.postman_collection.json` has a request for every endpoint, including the error cases (404, 400, 204), each with a test that checks the response.
@@ -251,7 +278,7 @@ Content-Type: application/json
    | Visual Studio (IIS Express) | `https://localhost:44338` |
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, so you can run the collection repeatedly.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 
@@ -314,7 +341,7 @@ Then open `http://localhost:8080/scalar`, `http://localhost:8080/health` or `htt
 
 It starts three services:
 1. **sqlserver**: SQL Server 2025 Express. Its data is kept in the `sqldata` volume.
-2. **db-init**: the first time, runs `Demo DB Script.sql` to create the `Demo` database and sample rows, then exits. On later runs the database already exists and it does nothing.
+2. **db-init**: the first time, runs `Demo DB Script.sql` to create the `Demo` database and sample rows, then exits. On later runs the database already exists, so it runs `Demo DB Upgrade.sql` instead, which only changes anything if the database is from an older version. If the upgrade can't be done (for example, two accounts share a Snam), db-init fails, the API doesn't start, and `docker compose logs db-init` shows why.
 3. **api**: the API in SQL Server mode (and Development, so `/scalar` works), started once the database is ready. Docker marks it healthy when `/health` returns `200`.
 
 Useful commands:

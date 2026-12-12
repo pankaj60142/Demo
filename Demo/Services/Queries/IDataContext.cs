@@ -11,6 +11,8 @@ namespace Demo.Services.Queries
         string GetAccount { get; }
         string GetAccountById { get; }
         string GetAccountBySnam { get; }
+        string CreateAccount { get; }
+        string DeleteAccountBySnam { get; }
         string UpdateAccountNameBySnam { get; }
     }
 }

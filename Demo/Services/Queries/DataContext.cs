@@ -15,6 +15,11 @@ namespace Demo.Services.Queries
 
         public string GetAccountBySnam => "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS] WHERE [Snam] = @Snam";
 
+        // Returns the new row, including the AccountID SQL Server gave it.
+        public string CreateAccount => "INSERT INTO [dbo].[ACCOUNTS] ([AccountName], [Snam]) OUTPUT INSERTED.[AccountID], INSERTED.[AccountName], INSERTED.[Snam] VALUES (@AccountName, @Snam)";
+
+        public string DeleteAccountBySnam => "DELETE FROM [dbo].[ACCOUNTS] WHERE [Snam] = @Snam";
+
         public string UpdateAccountNameBySnam => "UPDATE [ACCOUNTS] SET [AccountName] = @NewAccountName WHERE [Snam] = @Snam";
     }
 }
