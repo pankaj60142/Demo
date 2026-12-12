@@ -18,7 +18,7 @@ namespace Demo.Tests
         public static bool IsConfigured => !string.IsNullOrWhiteSpace(ServerConnectionString);
 
         public static string ConnectionString(string database) =>
-            new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = database }.ConnectionString;
+            new SqlConnectionStringBuilder(ServerConnectionString) { InitialCatalog = database }.ConnectionString + ";";
 
         // Drops the Demo database and runs "Demo DB Script.sql" to create it again.
         public static void Recreate()

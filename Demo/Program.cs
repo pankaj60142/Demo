@@ -39,6 +39,9 @@ builder.Services.AddTransient<IHelper, Helper>();
 builder.Services.AddTransient<IAccountService, AccountService>();
 builder.Services.AddControllers();
 
+// Writes batched log4net entries to the Log table every few seconds and at shutdown.
+builder.Services.AddHostedService<Log4NetFlushService>();
+
 // GET /health: "Healthy" (200) or "Unhealthy" (503), including a database check.
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(10));
