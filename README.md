@@ -83,15 +83,17 @@ Connection strings are in `Demo/appsettings.json`:
 
 ```json
 "ConnectionStrings": {
-  "DemoConnection": "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;",
-  "log4net":        "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;"
+  "DemoConnection": "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;TrustServerCertificate=True;",
+  "log4net":        "Server=localhost\\SQLEXPRESS;Database=demo;Trusted_Connection=True;TrustServerCertificate=True;"
 }
 ```
 
 - `DemoConnection` is used by the API to query `ACCOUNTS`.
 - `log4net` is used by the log4net ADO.NET appender to write to the `Log` table.
 
-If your server or instance name is different, update both. On newer SqlClient versions you may need to add `TrustServerCertificate=True;` when connecting to a local instance without a trusted certificate.
+If your server or instance name is different, update both.
+
+The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default. A local SQL Server Express instance usually has only a self-signed certificate, so both connection strings include `TrustServerCertificate=True;`. When you connect to a server with a trusted certificate (for example in production), remove `TrustServerCertificate=True;` so the certificate is checked.
 
 ## Prerequisites
 
