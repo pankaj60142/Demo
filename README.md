@@ -29,6 +29,7 @@ Dockerfile                      # Container image (uses the in-memory database b
 compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
+.github/workflows/release.yml   # One-click release: tag, CI, image and release notes
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
 Demo DB Upgrade.sql             # Brings a database made by an older script up to date
 Demo.postman_collection.json    # Postman requests and tests for every endpoint
@@ -412,7 +413,7 @@ Two more jobs run alongside it:
 - `sql-server-tests` starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
 - `docker-compose` starts the Compose stack (below), waits until every service is healthy, then runs the Postman collection against it with Newman.
 
-When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds; on pushes to `master` and `v*` tags it also publishes the image (see [Pre-built image](#pre-built-image)).
+When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds. On pushes to `master`, release tags and [release](#releases) runs, it also publishes the image (see [Pre-built image](#pre-built-image)).
 
 ### Dependency updates
 
@@ -510,9 +511,24 @@ docker run --rm -p 8080:8080 \
 
 ## Releases
 
-Releases are Git tags named after the day they're made: **`V<year>.<month>.<day>`**, without leading zeros. For example, `V2026.12.12` is 12 December 2026 and `V2027.1.5` is 5 January 2027.
+Releases are Git tags named after the day they're made: **`V<year>.<month>.<day>`**, without leading zeros. For example, `V2026.12.12` is 12 December 2026 and `V2027.1.5` is 5 January 2027. A second release on the same day gets a number: `V2026.12.12.2`.
 
-To make today's release tag from `master` and push it:
+### One-click release
+
+1. On GitHub, open **Actions → Release** and choose **Run workflow** (on `master`).
+2. Optionally set the time zone for "today" (default `UTC`, for example `Asia/Kolkata`), and a few lines for the top of the release notes.
+3. Choose **Run workflow**.
+
+The workflow:
+1. Picks today's tag, adding `.2`, `.3`… if it's already taken.
+2. Runs the whole CI on the latest commit on `master`: the tests, the SQL Server tests, Docker Compose with the Postman collection, and the image build. It publishes the image as `ghcr.io/pankaj60142/demo:<tag>`.
+3. Only if all of that passes, creates the tag and the GitHub release. The release notes list the pull requests merged since the previous release, and include the `docker pull` command.
+
+If anything fails, no tag or release is made. Fix the problem and run it again.
+
+### By hand
+
+You can also make the tag yourself. Pushing a `V…` tag runs CI, which publishes the image under that tag; you then write the release on GitHub.
 
 ```bash
 # bash (Linux, macOS, Git Bash)
@@ -527,10 +543,6 @@ git switch master; git pull
 $tag = "V{0:yyyy}.{0:%M}.{0:%d}" -f (Get-Date)
 git tag -a $tag -m $tag; git push origin $tag
 ```
-
-For a second release on the same day, add a number: `V2026.12.12.2`.
-
-Pushing the tag runs CI, which publishes the Docker image as `ghcr.io/pankaj60142/demo:<tag>` once the tests pass. You can then add release notes to the tag under **Releases** on GitHub.
 
 ## Logging
 
