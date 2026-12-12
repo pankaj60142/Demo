@@ -22,12 +22,9 @@ namespace Demo.Services
 
         public ValueTask<Account> GetAccountBySnam(string snam) => _accountRepository.GetAccountBySnam(snam);
 
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam) =>
-            _accountRepository.UpdateAccountNameBySnam(newAccountName, snam);
-
         // Changes only AccountName for the account with this Snam. Expects inputs already
         // checked with AccountInput. Used by both the old and the new endpoints.
-        public async Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName)
+        public async Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy)
         {
             var account = await _accountRepository.GetAccountBySnam(snam);
             if (account is null)
@@ -40,14 +37,14 @@ namespace Demo.Services
                 return new UpdateAccountNameResult(UpdateOutcome.Unchanged, account);
             }
 
-            await _accountRepository.UpdateAccountNameBySnam(newAccountName, account.Snam);
+            await _accountRepository.UpdateAccountNameBySnam(newAccountName, account.Snam, changedBy);
             account.AccountName = newAccountName;
             return new UpdateAccountNameResult(UpdateOutcome.Updated, account);
         }
 
         // Adds an account. Expects inputs already checked with AccountInput.
         // Throws DuplicateSnamException if the Snam is taken (ignoring case).
-        public async Task<Account> CreateAccount(string accountName, string snam)
+        public async Task<Account> CreateAccount(string accountName, string snam, string changedBy)
         {
             // Checked here as well as by the database's unique constraint, so a database
             // that hasn't been upgraded yet (see "Demo DB Upgrade.sql") still gets no duplicates
@@ -56,11 +53,14 @@ namespace Demo.Services
             {
                 throw new DuplicateSnamException(snam);
             }
-            return await _accountRepository.CreateAccount(accountName, snam);
+            return await _accountRepository.CreateAccount(accountName, snam, changedBy);
         }
 
         // Returns false if no account has this Snam.
-        public async Task<bool> DeleteAccountBySnam(string snam) =>
-            await _accountRepository.DeleteAccountBySnam(snam) > 0;
+        public async Task<bool> DeleteAccountBySnam(string snam, string changedBy) =>
+            await _accountRepository.DeleteAccountBySnam(snam, changedBy) > 0;
+
+        public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit) =>
+            _accountRepository.GetAccountChanges(snam, limit);
     }
 }

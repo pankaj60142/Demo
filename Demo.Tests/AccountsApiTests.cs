@@ -346,6 +346,74 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         }
 
+        // ---- Audit trail ----
+
+        [Fact]
+        public async Task Changes_AreRecordedWithTheKeyName()
+        {
+            await _client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam = "TST004" }, Ct);
+            await PatchName("TST004", new { accountName = "Braver" });
+            await _client.DeleteAsync("/accounts/by-snam/TST004", Ct);
+
+            Assert.Equal(new[]
+            {
+                (AccountChange.Created, 4, "TST004", (string)null, "Brave"),
+                (AccountChange.Renamed, 4, "TST004", "Brave", "Braver"),
+                (AccountChange.Deleted, 4, "TST004", "Braver", (string)null),
+            }, _repository.Changes.Select(c => (c.Action, c.AccountID, c.Snam, c.OldAccountName, c.NewAccountName)));
+            Assert.All(_repository.Changes, c => Assert.Equal(TestApiKey.ClientName, c.ChangedBy));
+        }
+
+        [Fact]
+        public async Task Changes_NothingRecordedWhenNothingChanges()
+        {
+            await PatchName("TST001", new { accountName = "Happy" });                                     // same name
+            await PatchName("NOPE", new { accountName = "Joyful" });                                      // unknown Snam
+            await _client.DeleteAsync("/accounts/by-snam/NOPE", Ct);                                       // unknown Snam
+            await _client.PostAsJsonAsync("/accounts", new { accountName = "Copy", snam = "tst001" }, Ct); // Snam taken
+
+            Assert.Empty(_repository.Changes);
+        }
+
+        [Fact]
+        public async Task Changes_OldUpdateEndpointIsRecordedToo()
+        {
+            await _client.PutAsync("/Account/UpdateAccount?newAccountName=Joyful&snam=TST001", null, Ct);
+
+            var change = Assert.Single(_repository.Changes);
+            Assert.Equal((AccountChange.Renamed, "Happy", "Joyful", TestApiKey.ClientName),
+                (change.Action, change.OldAccountName, change.NewAccountName, change.ChangedBy));
+        }
+
+        [Fact]
+        public async Task GetChanges_ReturnsNewestFirst_FilteredAndLimited()
+        {
+            await PatchName("TST001", new { accountName = "One" });
+            await PatchName("TST002", new { accountName = "Two" });
+            await PatchName("TST001", new { accountName = "Three" });
+
+            var all = await _client.GetFromJsonAsync<List<AccountChange>>("/accounts/changes", Ct);
+            Assert.Equal(new[] { "Three", "Two", "One" }, all.Select(c => c.NewAccountName));
+
+            var forOne = await _client.GetFromJsonAsync<List<AccountChange>>("/accounts/changes?snam=tst001", Ct);
+            Assert.Equal(new[] { "Three", "One" }, forOne.Select(c => c.NewAccountName));
+
+            var latest = await _client.GetFromJsonAsync<List<AccountChange>>("/accounts/changes?limit=1", Ct);
+            Assert.Equal("Three", Assert.Single(latest).NewAccountName);
+        }
+
+        [Theory]
+        [InlineData("/accounts/changes?limit=0", "limit", "limit must be between 1 and 500.")]
+        [InlineData("/accounts/changes?limit=501", "limit", "limit must be between 1 and 500.")]
+        [InlineData("/accounts/changes?snam=SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS", "snam", "snam must be 50 characters or fewer.")]
+        public async Task GetChanges_InvalidQuery_Returns400(string url, string field, string error)
+        {
+            var response = await _client.GetAsync(url, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(error, (await Errors(response))[field].Single());
+        }
+
         // ---- Errors ----
 
         [Theory]
@@ -356,6 +424,7 @@ namespace Demo.Tests
         [InlineData("PATCH", "/accounts/by-snam/TST001")]
         [InlineData("POST", "/accounts")]
         [InlineData("DELETE", "/accounts/by-snam/TST001")]
+        [InlineData("GET", "/accounts/changes")]
         public async Task DatabaseError_Returns500(string method, string url)
         {
             _repository.Throw = true;

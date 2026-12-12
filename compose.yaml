@@ -75,9 +75,10 @@ services:
       Database__Provider: SqlServer
       ConnectionStrings__DemoConnection: &connection "Server=sqlserver,1433;Database=Demo;User Id=sa;Password=${SA_PASSWORD:-Local_Dev_Passw0rd_123};TrustServerCertificate=True;"
       ConnectionStrings__log4net: *connection
-      # Key for creating, renaming and deleting accounts (send it in the X-Api-Key header).
+      # Key named "local-dev" for creating, renaming and deleting accounts (send it in the
+      # X-Api-Key header). The audit trail records changes as made by "local-dev".
       # For anything but local testing, set DEMO_API_KEY to your own secret value.
-      Authentication__ApiKeys__0: ${DEMO_API_KEY:-local-dev-api-key}
+      Authentication__ApiKeys__local-dev: ${DEMO_API_KEY:-local-dev-api-key}
     ports:
       - "8080:8080"
     healthcheck:

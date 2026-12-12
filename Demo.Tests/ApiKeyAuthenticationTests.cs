@@ -39,12 +39,57 @@ namespace Demo.Tests
                 });
             });
 
+        // Configures Authentication:ApiKeys from raw configuration entries, e.g. "billing-app" = "key".
+        private WebApplicationFactory<Program> CreateFactory(Dictionary<string, string> keys) =>
+            new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            {
+                builder.UseEnvironment("Testing");
+                builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(
+                    keys.Select(k => new KeyValuePair<string, string>($"Authentication:ApiKeys:{k.Key}", k.Value))
+                        .Append(new KeyValuePair<string, string>("Database:Provider", "InMemory"))));
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<IAccountRepository>();
+                    services.AddSingleton<IAccountRepository>(_repository);
+                });
+            });
+
+        [Theory]
+        [InlineData("billing-key", "billing-app")]
+        [InlineData("reports-key", "reports")]
+        [InlineData("listed-key", "ApiKeys:0")] // a key in a list is named after its position
+        public async Task TheAuditTrailNamesTheKeyUsed(string key, string expectedName)
+        {
+            using var factory = CreateFactory(new Dictionary<string, string>
+            {
+                ["billing-app"] = "billing-key",
+                ["reports"] = "reports-key",
+                ["0"] = "listed-key",
+            });
+
+            var response = await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", key), Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(expectedName, Assert.Single(_repository.Changes).ChangedBy);
+        }
+
+        [Fact]
+        public async Task LongKeyNames_AreShortenedToFitTheAuditTrail()
+        {
+            using var factory = CreateFactory(new Dictionary<string, string> { [new string('n', 150)] = "key-one" });
+
+            await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", "key-one"), Ct);
+
+            Assert.Equal(new string('n', AccountChange.ChangedByMaxLength), Assert.Single(_repository.Changes).ChangedBy);
+        }
+
         public static TheoryData<string, string> WriteRequests => new()
         {
             { "POST", "/accounts" },
             { "PATCH", "/accounts/by-snam/TST001" },
             { "DELETE", "/accounts/by-snam/TST001" },
             { "PUT", "/Account/UpdateAccount?newAccountName=Joyful&snam=TST001" },
+            { "GET", "/accounts/changes" },
         };
 
         private static HttpRequestMessage Request(string method, string url, string apiKey = null)

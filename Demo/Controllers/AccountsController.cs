@@ -98,7 +98,7 @@ namespace Demo.Controllers
 
             return Run<Account>("Update account name", async () =>
             {
-                var result = await _accountService.UpdateAccountName(snam, name);
+                var result = await _accountService.UpdateAccountName(snam, name, ChangedBy);
                 return OkOrNotFound(result.Account);
             });
         }
@@ -128,7 +128,7 @@ namespace Demo.Controllers
             {
                 try
                 {
-                    var account = await _accountService.CreateAccount(name, snam);
+                    var account = await _accountService.CreateAccount(name, snam, ChangedBy);
                     return CreatedAtAction(nameof(GetById), new { id = account.AccountID }, account);
                 }
                 catch (DuplicateSnamException ex)
@@ -154,8 +154,39 @@ namespace Demo.Controllers
                 return Task.FromResult<ActionResult>(ValidationProblem(ModelState));
             }
             return Run("Delete account", async () =>
-                await _accountService.DeleteAccountBySnam(snam) ? NoContent() : NotFound());
+                await _accountService.DeleteAccountBySnam(snam, ChangedBy) ? NoContent() : NotFound());
         }
+
+        public const int DefaultChangesLimit = 50;
+        public const int MaxChangesLimit = 500;
+
+        /// <summary>Lists who created, renamed or deleted accounts, and when, newest first.</summary>
+        /// <remarks>Optionally only for one Snam (case-insensitive). Each change names the API key that made it.</remarks>
+        /// <param name="snam">Only changes to the account(s) with this Snam.</param>
+        /// <param name="limit">How many changes to return: 1 to 500 (default 50).</param>
+        [HttpGet("changes")]
+        [Authorize]
+        [ProducesResponseType<IEnumerable<AccountChange>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+        public Task<ActionResult<IEnumerable<AccountChange>>> GetChanges([FromQuery] string snam, [FromQuery] int? limit)
+        {
+            snam = AccountInput.Clean(snam);
+            var badSnam = snam.Length > 0 && Invalid(nameof(snam), AccountInput.CheckSnam(snam, nameof(snam)));
+            var take = limit ?? DefaultChangesLimit;
+            var badLimit = take is < 1 or > MaxChangesLimit
+                && Invalid(nameof(limit), $"limit must be between 1 and {MaxChangesLimit}.");
+            if (badSnam || badLimit)
+            {
+                return Task.FromResult<ActionResult<IEnumerable<AccountChange>>>(ValidationProblem(ModelState));
+            }
+            return Run<IEnumerable<AccountChange>>("List account changes", async () =>
+                Ok(await _accountService.GetAccountChanges(snam.Length > 0 ? snam : null, take)));
+        }
+
+        // The name of the API key making the request (see ApiKeyAuthentication.cs), for the audit trail.
+        private string ChangedBy => User.Identity?.Name;
 
         private ActionResult OkOrNotFound(Account account) => account is null ? NotFound() : Ok(account);
 

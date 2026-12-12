@@ -16,8 +16,15 @@ namespace Demo
         private const int FlushTimeoutMilliseconds = 10_000;
         private readonly TimeSpan _interval;
 
-        public Log4NetFlushService(IConfiguration configuration)
+        // False when this app didn't set up log4net (the "Testing" environment, see Log4NetSetup).
+        // log4net's buffer is shared by everything in the process, so such an app mustn't flush
+        // it: in the tests, it would write another app's entries at unexpected times.
+        private readonly bool _enabled;
+
+        public Log4NetFlushService(IConfiguration configuration, IHostEnvironment environment)
         {
+            _enabled = !environment.IsEnvironment(Log4NetSetup.TestingEnvironment);
+
             // Log4Net:FlushIntervalSeconds, default 5.
             var seconds = configuration.GetValue("Log4Net:FlushIntervalSeconds", 5.0);
             _interval = TimeSpan.FromSeconds(Math.Max(seconds, 0.1));
@@ -25,6 +32,10 @@ namespace Demo
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
+            if (!_enabled)
+            {
+                return;
+            }
             using var timer = new PeriodicTimer(_interval);
             try
             {
@@ -42,7 +53,10 @@ namespace Demo
         public override async Task StopAsync(CancellationToken cancellationToken)
         {
             await base.StopAsync(cancellationToken);
-            Flush();
+            if (_enabled)
+            {
+                Flush();
+            }
         }
 
         private static void Flush()

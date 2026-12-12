@@ -836,6 +836,126 @@
 					]
 				},
 				{
+					"name": "Audit trail",
+					"description": "Who created, renamed or deleted accounts. Runs after Create and delete, so the newest changes are TST900's.",
+					"item": [
+						{
+							"name": "Changes for TST900",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"const changes = pm.response.json();",
+											"pm.test(\"Deleted, then before that created\", () => pm.expect(changes.map(c => c.action)).to.eql([\"Deleted\", \"Created\"]));",
+											"pm.test(\"Same account both times\", () => pm.expect(changes[0].accountID).to.eql(Number(pm.collectionVariables.get(\"newAccountId\"))));",
+											"pm.test(\"Old and new names\", () => {",
+											"    pm.expect(changes[0].oldAccountName).to.eql(\"Brave\");",
+											"    pm.expect(changes[0].newAccountName).to.eql(null);",
+											"    pm.expect(changes[1].oldAccountName).to.eql(null);",
+											"    pm.expect(changes[1].newAccountName).to.eql(\"Brave\");",
+											"});",
+											"pm.test(\"Names the API key used\", () => changes.forEach(c => pm.expect(c.changedBy).to.be.a(\"string\").and.not.empty));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/changes?snam=TST900&limit=2",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"changes"
+									],
+									"query": [
+										{
+											"key": "snam",
+											"value": "TST900"
+										},
+										{
+											"key": "limit",
+											"value": "2"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "Changes - no API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/changes",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"changes"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						},
+						{
+							"name": "Changes - limit too high (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Explains the limit\", () => pm.expect(pm.response.json().errors.limit).to.eql([\"limit must be between 1 and 500.\"]));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/changes?limit=501",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"changes"
+									],
+									"query": [
+										{
+											"key": "limit",
+											"value": "501"
+										}
+									]
+								}
+							}
+						}
+					]
+				},
+				{
 					"name": "API key",
 					"description": "Changing accounts without a valid key is refused. Reading needs no key.",
 					"item": [

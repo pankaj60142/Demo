@@ -29,3 +29,27 @@ END
 ELSE
     PRINT N'ACCOUNTS.Snam is already unique.';
 GO
+-- Step 2: the audit trail table (AccountChanges). The API can't create, rename or delete
+-- accounts without it, and /health reports Unhealthy until it exists.
+SET ANSI_NULLS ON
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+IF OBJECT_ID(N'[dbo].[AccountChanges]', N'U') IS NULL
+BEGIN
+    CREATE TABLE [dbo].[AccountChanges](
+    	[Id] [int] IDENTITY(1,1) NOT NULL PRIMARY KEY,
+    	[ChangedAt] [datetime2](3) NOT NULL,      -- UTC
+    	[ChangedBy] [varchar](100) NOT NULL,      -- the name of the API key that made the change
+    	[Action] [varchar](10) NOT NULL,          -- Created, Renamed or Deleted
+    	[AccountID] [int] NOT NULL,
+    	[Snam] [varchar](50) NULL,
+    	[OldAccountName] [varchar](240) NULL,     -- NULL when Created
+    	[NewAccountName] [varchar](240) NULL      -- NULL when Deleted
+    );
+    CREATE NONCLUSTERED INDEX [IX_AccountChanges_Snam] ON [dbo].[AccountChanges] ([Snam], [Id]);
+    PRINT N'Added the AccountChanges table (audit trail).';
+END
+ELSE
+    PRINT N'The AccountChanges table already exists.';
+GO
