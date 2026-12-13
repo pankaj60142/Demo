@@ -58,7 +58,9 @@ namespace Demo.Tests
                 doc.RootElement.GetProperty("paths").GetProperty(path).GetProperty(method)
                    .GetProperty("responses").EnumerateObject().Select(r => r.Name).OrderBy(c => c).ToArray();
             Assert.Equal(new[] { "201", "400", "401", "409", "500" }, Responses("/accounts", "post"));
-            Assert.Equal(new[] { "204", "400", "401", "404", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
+            Assert.Equal(new[] { "204", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
+            Assert.Equal(new[] { "200", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "patch"));
+            Assert.Equal(new[] { "200", "304", "400", "404", "500" }, Responses("/accounts/by-snam/{snam}", "get"));
 
             // The API key scheme, and which operations need it.
             var scheme = doc.RootElement.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");

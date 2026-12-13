@@ -41,14 +41,14 @@ namespace Demo.Services.Repository
                 await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountBySnam, new { Snam = snam }));
         }
 
-        public async Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
+        public async Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
         {
-            await InTransaction(async (conn, tx) =>
+            return await InTransaction(async (conn, tx) =>
             {
-                var changes = await conn.QueryAsync<AccountChange>(_dataContext.UpdateAccountNameBySnam,
-                    new { NewAccountName = newAccountName, Snam = snam }, tx);
+                var changes = (await conn.QueryAsync<AccountChange>(_dataContext.UpdateAccountNameBySnam,
+                    new { NewAccountName = newAccountName, Snam = snam, ExpectedAccountName = expectedAccountName }, tx)).ToList();
                 await AddChanges(conn, tx, changedBy, AccountChange.Renamed, changes);
-                return 0;
+                return changes.Count;
             });
         }
 
@@ -76,11 +76,12 @@ namespace Demo.Services.Repository
             });
         }
 
-        public async Task<int> DeleteAccountBySnam(string snam, string changedBy)
+        public async Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
         {
             return await InTransaction(async (conn, tx) =>
             {
-                var deleted = (await conn.QueryAsync<Account>(_dataContext.DeleteAccountBySnam, new { Snam = snam }, tx)).ToList();
+                var deleted = (await conn.QueryAsync<Account>(_dataContext.DeleteAccountBySnam,
+                    new { Snam = snam, ExpectedAccountName = expectedAccountName }, tx)).ToList();
                 await AddChanges(conn, tx, changedBy, AccountChange.Deleted,
                     deleted.Select(a => new AccountChange { AccountID = a.AccountID, Snam = a.Snam, OldAccountName = a.AccountName }));
                 return deleted.Count;

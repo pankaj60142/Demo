@@ -50,16 +50,17 @@ namespace Demo.Tests
             return ValueTask.FromResult(Accounts.FirstOrDefault(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
+        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
         {
             ThrowIfRequested();
             UpdateCalls++;
-            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
+            var renamed = Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+            foreach (var account in renamed)
             {
                 AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
                 account.AccountName = newAccountName;
             }
-            return Task.CompletedTask;
+            return Task.FromResult(renamed.Count);
         }
 
         public Task<Account> CreateAccount(string accountName, string snam, string changedBy)
@@ -75,14 +76,14 @@ namespace Demo.Tests
             return Task.FromResult(account);
         }
 
-        public Task<int> DeleteAccountBySnam(string snam, string changedBy)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
         {
             ThrowIfRequested();
-            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)))
+            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList())
             {
                 AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
             }
-            return Task.FromResult(Accounts.RemoveAll(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
+            return Task.FromResult(Accounts.RemoveAll(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)));
         }
 
         public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit)

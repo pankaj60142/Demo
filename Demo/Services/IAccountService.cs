@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
@@ -10,9 +11,11 @@ namespace Demo.Services.Services
         ValueTask<Account> GetAccountById(int accountId);
         ValueTask<Account> GetAccountBySnam(string snam);
         // changedBy: the name of the API key making the change, for the audit trail.
-        Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy);
+        // precondition: when given, the change is made only if it accepts the account as it is
+        // (If-Match). It's checked again by the database, so a change made in between isn't overwritten.
+        Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy, Func<Account, bool> precondition = null);
         Task<Account> CreateAccount(string accountName, string snam, string changedBy);
-        Task<bool> DeleteAccountBySnam(string snam, string changedBy);
+        Task<DeleteAccountResult> DeleteAccountBySnam(string snam, string changedBy, Func<Account, bool> precondition = null);
         Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit);
     }
 
@@ -21,8 +24,19 @@ namespace Demo.Services.Services
         NotFound,
         Unchanged,
         Updated,
+        PreconditionFailed,
     }
 
-    // Account is the account after the update (null when NotFound).
+    // Account is the account after the update, or as it is now when PreconditionFailed (null when NotFound).
     public record UpdateAccountNameResult(UpdateOutcome Outcome, Account Account);
+
+    public enum DeleteOutcome
+    {
+        NotFound,
+        Deleted,
+        PreconditionFailed,
+    }
+
+    // Account is the account as it is now when PreconditionFailed, otherwise null.
+    public record DeleteAccountResult(DeleteOutcome Outcome, Account Account = null);
 }
