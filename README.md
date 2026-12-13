@@ -1,4 +1,4 @@
-# Demo 
+# Demo
 
 A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. When the app runs in Development, it serves an OpenAPI description of the API and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
 
@@ -28,6 +28,7 @@ Demo.sln
 Dockerfile                      # Container image (uses the in-memory database by default)
 compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
+CLAUDE.md                       # How changes are made (for Claude Code and people)
 .github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
 .github/workflows/release.yml   # One-click release: tag, CI, image and release notes
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
