@@ -97,12 +97,28 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 
-if (ApiKeyAuthenticationHandler.ConfiguredKeys(app.Configuration).Length == 0)
+var apiKeys = ApiKeyAuthenticationHandler.ConfiguredKeys(app.Configuration);
+if (!apiKeys.Any(k => k.IsValid))
 {
     app.Logger.LogWarning(
         "No API keys are configured ({Setting}), so accounts can't be created, renamed or deleted. " +
-        "Add one, for example with the Authentication__ApiKeys__0 environment variable.",
+        "Add one, for example with the Authentication__ApiKeys__my_app environment variable.",
         ApiKeyAuthenticationHandler.KeysSetting);
+}
+foreach (var key in apiKeys.Where(k => !k.IsValid))
+{
+    app.Logger.LogWarning(
+        "API key {Name} starts with \"{Prefix}\" but isn't followed by 64 hex digits, so it will never match.",
+        key.Name, ApiKeyAuthenticationHandler.HashPrefix);
+}
+if (!app.Environment.IsDevelopment())
+{
+    foreach (var key in apiKeys.Where(k => k.IsValid && !k.IsHashed))
+    {
+        app.Logger.LogInformation(
+            "API key {Name} is stored as the key itself. Consider storing its SHA-256 hash instead (\"{Prefix}...\", see the README).",
+            key.Name, ApiKeyAuthenticationHandler.HashPrefix);
+    }
 }
 
 app.MapControllers();

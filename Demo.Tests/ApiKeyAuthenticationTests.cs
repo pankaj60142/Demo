@@ -83,6 +83,78 @@ namespace Demo.Tests
             Assert.Equal(new string('n', AccountChange.ChangedByMaxLength), Assert.Single(_repository.Changes).ChangedBy);
         }
 
+        // SHA-256 of "hashed-key".
+        private const string HashedKeyHash = "a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d179260";
+
+        [Theory]
+        [InlineData("sha256:a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d179260")]
+        [InlineData("SHA256:A4AE87B73FA5645E6AEE415A6F72BE4DCBD99D057A7B40CB1B867C181D179260")]
+        [InlineData("  sha256:a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d179260  ")]
+        public async Task HashedKey_AcceptsTheKey(string configured)
+        {
+            using var factory = CreateFactory(new Dictionary<string, string> { ["hashed-app"] = configured });
+
+            var response = await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", "hashed-key"), Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("hashed-app", Assert.Single(_repository.Changes).ChangedBy);
+        }
+
+        [Theory]
+        [InlineData("a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d179260")]                // the hash itself is not the key
+        [InlineData("sha256:a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d179260")]
+        [InlineData("Hashed-key")]          // case-sensitive
+        [InlineData("")]
+        public async Task HashedKey_RejectsAnythingElse(string sent)
+        {
+            using var factory = CreateFactory(new Dictionary<string, string> { ["hashed-app"] = "sha256:" + HashedKeyHash });
+
+            var response = await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", sent), Ct);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            AssertNothingChanged();
+        }
+
+        [Theory]
+        [InlineData("sha256:")]
+        [InlineData("sha256:abc")]
+        [InlineData("sha256:a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d17926z")]   // not hex
+        [InlineData("sha256:a4ae87b73fa5645e6aee415a6f72be4dcbd99d057a7b40cb1b867c181d17926000")]       // too long
+        public async Task MalformedHash_NeverMatches(string configured)
+        {
+            using var factory = CreateFactory(new Dictionary<string, string> { ["broken"] = configured });
+
+            foreach (var sent in new[] { "hashed-key", configured, configured.Substring(7), "" })
+            {
+                var response = await factory.CreateClient().SendAsync(Request("PATCH", "/accounts/by-snam/TST001", sent), Ct);
+                Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            }
+            AssertNothingChanged();
+        }
+
+        [Fact]
+        public async Task HashedAndPlainKeys_WorkSideBySide()
+        {
+            using var factory = CreateFactory(new Dictionary<string, string>
+            {
+                ["hashed-app"] = "sha256:" + HashedKeyHash,
+                ["plain-app"] = "plain-key",
+            });
+            var client = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Request("PATCH", "/accounts/by-snam/TST001", "hashed-key"), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Request("PATCH", "/accounts/by-snam/TST002", "plain-key"), Ct)).StatusCode);
+            Assert.Equal(new[] { "hashed-app", "plain-app" }, _repository.Changes.Select(c => c.ChangedBy));
+        }
+
+        [Fact]
+        public void HashForConfiguration_IsSha256InLowercaseHex()
+        {
+            // The standard SHA-256 test value for "abc".
+            Assert.Equal("sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                ApiKeyAuthenticationHandler.HashForConfiguration("abc"));
+        }
+
         public static TheoryData<string, string> WriteRequests => new()
         {
             { "POST", "/accounts" },
