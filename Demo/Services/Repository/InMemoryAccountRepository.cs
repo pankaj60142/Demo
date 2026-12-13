@@ -57,17 +57,18 @@ namespace Demo.Services.Repository
             }
         }
 
-        public Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy)
+        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
         {
             lock (_lock)
             {
-                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam)))
+                var renamed = _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+                foreach (var account in renamed)
                 {
                     AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
                     account.AccountName = newAccountName;
                 }
+                return Task.FromResult(renamed.Count);
             }
-            return Task.CompletedTask;
         }
 
         public Task<Account> CreateAccount(string accountName, string snam, string changedBy)
@@ -86,15 +87,15 @@ namespace Demo.Services.Repository
             }
         }
 
-        public Task<int> DeleteAccountBySnam(string snam, string changedBy)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
         {
             lock (_lock)
             {
-                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam)))
+                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList())
                 {
                     AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
                 }
-                return Task.FromResult(_accounts.RemoveAll(a => IgnoreCase.Equals(a.Snam, snam)));
+                return Task.FromResult(_accounts.RemoveAll(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)));
             }
         }
 

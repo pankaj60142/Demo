@@ -14,14 +14,18 @@ namespace Demo.Services.Repository
         // The methods that change accounts also add a row to the audit trail for each account changed,
         // naming changedBy (the API key's name). The change and its audit rows are saved together or not at all.
 
-        Task UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy);
+        // expectedAccountName: when given, only an account that still has exactly this name is changed,
+        // so a change made by someone else in the meantime isn't overwritten (If-Match).
+
+        // Returns the number of accounts renamed.
+        Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null);
 
         // Adds an account and returns it with its new AccountID.
         // Throws DuplicateSnamException if another account already has this Snam.
         Task<Account> CreateAccount(string accountName, string snam, string changedBy);
 
         // Returns the number of accounts deleted (0 if none has this Snam).
-        Task<int> DeleteAccountBySnam(string snam, string changedBy);
+        Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null);
 
         // The audit trail, newest first: every account's changes, or only those for this Snam.
         Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit);

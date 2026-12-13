@@ -20,6 +20,16 @@
 			"key": "newAccountId",
 			"value": "",
 			"type": "string"
+		},
+		{
+			"key": "etag",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "newEtag",
+			"value": "",
+			"type": "string"
 		}
 	],
 	"item": [
@@ -550,6 +560,305 @@
 									{
 										"key": "Content-Type",
 										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Happy\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "ETags",
+					"item": [
+						{
+							"name": "Get the account's ETag",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Has a strong ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.match(/^\"[0-9a-f]{32}\"$/));",
+											"pm.collectionVariables.set(\"etag\", pm.response.headers.get(\"ETag\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get - unchanged (304)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 304\", () => pm.response.to.have.status(304));",
+											"pm.test(\"Same ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.eql(pm.collectionVariables.get(\"etag\")));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [
+									{
+										"key": "If-None-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								}
+							}
+						},
+						{
+							"name": "Rename - stale ETag (412)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 412\", () => pm.response.to.have.status(412));",
+											"pm.test(\"Sends the current ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.eql(pm.collectionVariables.get(\"etag\")));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "\"00000000000000000000000000000000\""
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename - current ETag",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Renamed\", () => pm.expect(pm.response.json().accountName).to.eql(\"Joyful\"));",
+											"pm.test(\"New ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.not.eql(pm.collectionVariables.get(\"etag\")));",
+											"pm.collectionVariables.set(\"newEtag\", pm.response.headers.get(\"ETag\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Joyful\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename - old ETag after the change (412)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 412\", () => pm.response.to.have.status(412));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Happy\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Delete - stale ETag (412)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 412\", () => pm.response.to.have.status(412));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/by-snam/TST001",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"by-snam",
+										"TST001"
+									]
+								}
+							}
+						},
+						{
+							"name": "Set the name back to Happy",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Name is Happy again\", () => pm.expect(pm.response.json().accountName).to.eql(\"Happy\"));",
+											"pm.test(\"Same ETag as before\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.eql(pm.collectionVariables.get(\"etag\")));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "{{newEtag}}"
 									}
 								],
 								"url": {

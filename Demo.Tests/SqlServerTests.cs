@@ -192,6 +192,49 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task Repository_ExpectedName_MustMatchExactly()
+        {
+            RequireSqlServer();
+            // If-Match: the database changes the account only if its name is still exactly the one
+            // the ETag was made from. Case and trailing spaces count, though SQL Server's usual
+            // comparison ignores both.
+            var repository = new Demo.Services.Repository.AccountRepository(
+                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string>
+                {
+                    ["ConnectionStrings:DemoConnection"] = SqlServerDatabase.ConnectionString("Demo"),
+                }).Build(),
+                new Demo.Services.Queries.DataContext());
+
+            Assert.Equal(0, await repository.UpdateAccountNameBySnam("Joyful", "TST001", "tester", expectedAccountName: "happy"));
+            Assert.Equal(0, await repository.UpdateAccountNameBySnam("Joyful", "TST001", "tester", expectedAccountName: "Happy "));
+            Assert.Equal(0, await repository.DeleteAccountBySnam("TST001", "tester", expectedAccountName: "HAPPY"));
+            Assert.Equal("Happy", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+            Assert.Equal(0, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
+
+            Assert.Equal(1, await repository.UpdateAccountNameBySnam("Joyful", "tst001", "tester", expectedAccountName: "Happy"));
+            Assert.Equal(1, await repository.DeleteAccountBySnam("TST001", "tester", expectedAccountName: "Joyful"));
+            Assert.Equal(2, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
+        }
+
+        [Fact]
+        public async Task NewApi_IfMatch_ProtectsAgainstLostUpdates()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClientWithApiKey();
+
+            var etag = (await client.GetAsync("/accounts/by-snam/TST001", Ct)).Headers.ETag.ToString();
+            using var first = new HttpRequestMessage(HttpMethod.Patch, "/accounts/by-snam/TST001") { Content = JsonContent.Create(new { accountName = "First" }) };
+            first.Headers.TryAddWithoutValidation("If-Match", etag);
+            using var second = new HttpRequestMessage(HttpMethod.Patch, "/accounts/by-snam/TST001") { Content = JsonContent.Create(new { accountName = "Second" }) };
+            second.Headers.TryAddWithoutValidation("If-Match", etag);
+
+            Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(first, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(second, Ct)).StatusCode);
+            Assert.Equal("First", SqlServerDatabase.Scalar<string>("SELECT AccountName FROM ACCOUNTS WHERE Snam = 'TST001'"));
+        }
+
+        [Fact]
         public void UpgradeScript_AddsTheConstraint_OnlyOnceDuplicatesAreFixed()
         {
             RequireSqlServer();

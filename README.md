@@ -302,12 +302,12 @@ Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, an
 |--------|-------|-------------|
 | GET    | `/accounts` | Returns every account. |
 | POST   | `/accounts` 🔑 | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
-| GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. |
-| GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. |
+| GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
+| GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
 | GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
-| PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. |
+| PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. With `If-Match`, `412` if the account has changed. |
 | GET    | `/accounts/changes` 🔑 | Lists who created, renamed or deleted accounts, newest first (see [Audit trail](#audit-trail)). Optional `snam` (any case) and `limit` (1 to 500, default 50); `400` otherwise. |
-| DELETE | `/accounts/by-snam/{snam}` 🔑 | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. |
+| DELETE | `/accounts/by-snam/{snam}` 🔑 | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. With `If-Match`, `412` if the account has changed. |
 
 A `400` from these endpoints is a [validation problem](https://www.rfc-editor.org/rfc/rfc9457) with an `errors` entry for each bad value, for example:
 
@@ -330,6 +330,23 @@ The original endpoints still work exactly as before, so existing clients don't b
 | PUT    | `/Account/UpdateAccount` 🔑 | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
 
 On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
+
+### ETags and safe changes
+
+Every response that returns one account (by ID, by Snam, search, create and rename) has an `ETag` header: a short hash of the account's ID, Snam and name, which changes whenever the account does.
+
+- **Changing or deleting only what you've seen.** Send the ETag back in `If-Match` with `PATCH` or `DELETE`. If someone else has changed the account since you read it, nothing is saved and the API answers `412 Precondition Failed`, with the account's current ETag, so you can read it again and decide. Without `If-Match` the change is made as before. The check is part of the database update itself, so a change made between the check and the save is caught too.
+- **Checking for changes cheaply.** Send the ETag in `If-None-Match` with `GET /accounts/{id}` or `GET /accounts/by-snam/{snam}`. If the account hasn't changed, the answer is `304 Not Modified` with no body.
+
+`If-Match` takes one or more ETags (`"a1…", "b2…"`) or `*` (any version of the account). A weak ETag (`W/"…"`) never matches, and a header that isn't an ETag list gets `400`.
+
+```bash
+etag=$(curl -s -D - -o /dev/null http://localhost:8080/accounts/by-snam/TST001 | awk 'tolower($1)=="etag:" {print $2}' | tr -d '\r')
+curl -i -X PATCH http://localhost:8080/accounts/by-snam/TST001 -H "X-Api-Key: local-dev-api-key" \
+     -H "If-Match: $etag" -H "Content-Type: application/json" -d '{"accountName":"Joyful"}'
+```
+
+The old `/Account` endpoints don't send or check ETags.
 
 ### Audit trail
 
@@ -400,7 +417,7 @@ X-Api-Key: local-dev-api-key
 
 ## Postman collection
 
-`Demo.postman_collection.json` has a request for every endpoint, including the error cases (400, 401, 404, 409), each with a test that checks the response.
+`Demo.postman_collection.json` has a request for every endpoint, including the error cases (400, 401, 404, 409, 412), each with a test that checks the response.
 
 1. In Postman, choose **Import** and pick `Demo.postman_collection.json`.
 2. Open the collection's **Variables** tab and set `baseUrl` to where the API runs:
@@ -414,7 +431,7 @@ X-Api-Key: local-dev-api-key
    Also set `apiKey` to a key the API accepts. The default, `local-dev-api-key`, works with Docker Compose and Development. Every request sends it in the `X-Api-Key` header.
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly. **Audit trail** checks that both changes were recorded. **API key** checks that changes without a valid key are refused.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, and **Create and delete** adds an account with Snam TST900 and then deletes it, so you can run the collection repeatedly. **ETags** renames TST001 with and without a current ETag, and sets it back. **Audit trail** checks that both changes were recorded. **API key** checks that changes without a valid key are refused.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 

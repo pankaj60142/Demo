@@ -5,6 +5,7 @@ using log4net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -35,16 +36,20 @@ namespace Demo.Controllers
             Run<IEnumerable<Account>>("List accounts", async () => Ok(await _accountService.GetAllAccounts()));
 
         /// <summary>Gets one account by its AccountID.</summary>
+        /// <remarks>The ETag header identifies this version of the account. Send it back in If-None-Match to get 304 if it hasn't changed.</remarks>
         [HttpGet("{id:int}")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status304NotModified)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
         public Task<ActionResult<Account>> GetById(int id) =>
-            Run<Account>("Get account by ID", async () => OkOrNotFound(await _accountService.GetAccountById(id)));
+            Run<Account>("Get account by ID", async () => CurrentAccount(await _accountService.GetAccountById(id)));
 
         /// <summary>Gets one account by its Snam (case-insensitive).</summary>
+        /// <remarks>The ETag header identifies this version of the account. Send it back in If-None-Match to get 304 if it hasn't changed, or in If-Match when changing or deleting the account.</remarks>
         [HttpGet("by-snam/{snam}")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status304NotModified)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
@@ -55,7 +60,7 @@ namespace Demo.Controllers
             {
                 return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
             }
-            return Run<Account>("Get account by Snam", async () => OkOrNotFound(await _accountService.GetAccountBySnam(snam)));
+            return Run<Account>("Get account by Snam", async () => CurrentAccount(await _accountService.GetAccountBySnam(snam)));
         }
 
         /// <summary>Finds the first account whose AccountID, AccountName or Snam matches the term (case-insensitive).</summary>
@@ -72,11 +77,12 @@ namespace Demo.Controllers
                 ModelState.AddModelError(nameof(term), "term is required.");
                 return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
             }
-            return Run<Account>("Search accounts", async () => OkOrNotFound(await _accountService.GetAccount(term)));
+            return Run<Account>("Search accounts", async () => WithETag(await _accountService.GetAccount(term)));
         }
 
         /// <summary>Changes the AccountName of the account with this Snam. Nothing else is changed.</summary>
-        /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.</remarks>
+        /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.
+        /// To make sure nobody else changed the account since you read it, send its ETag in If-Match: if the account has changed, nothing is saved and the answer is 412.</remarks>
         [HttpPatch("by-snam/{snam}")]
         [Authorize]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
@@ -84,6 +90,7 @@ namespace Demo.Controllers
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
         public Task<ActionResult<Account>> UpdateName(string snam, [FromBody] UpdateAccountNameRequest request)
         {
@@ -91,15 +98,18 @@ namespace Demo.Controllers
             var name = AccountInput.Clean(request?.AccountName);
             var badSnam = Invalid(nameof(snam), AccountInput.CheckSnam(snam, nameof(snam)));
             var badName = Invalid("accountName", AccountInput.CheckAccountName(name, "accountName"));
-            if (badSnam || badName)
+            var badIfMatch = !TryGetIfMatch(out var precondition);
+            if (badSnam || badName || badIfMatch)
             {
                 return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
             }
 
             return Run<Account>("Update account name", async () =>
             {
-                var result = await _accountService.UpdateAccountName(snam, name, ChangedBy);
-                return OkOrNotFound(result.Account);
+                var result = await _accountService.UpdateAccountName(snam, name, ChangedBy, precondition);
+                return result.Outcome == UpdateOutcome.PreconditionFailed
+                    ? PreconditionFailed(result.Account)
+                    : WithETag(result.Account);
             });
         }
 
@@ -129,6 +139,7 @@ namespace Demo.Controllers
                 try
                 {
                     var account = await _accountService.CreateAccount(name, snam, ChangedBy);
+                    Response.Headers.ETag = AccountETag.For(account).ToString();
                     return CreatedAtAction(nameof(GetById), new { id = account.AccountID }, account);
                 }
                 catch (DuplicateSnamException ex)
@@ -139,22 +150,34 @@ namespace Demo.Controllers
         }
 
         /// <summary>Deletes the account with this Snam (case-insensitive).</summary>
+        /// <remarks>To delete it only if nobody changed it since you read it, send its ETag in If-Match: if it has changed, nothing is deleted and the answer is 412.</remarks>
         [HttpDelete("by-snam/{snam}")]
         [Authorize]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
         public Task<ActionResult> Delete(string snam)
         {
             snam = AccountInput.Clean(snam);
-            if (Invalid(nameof(snam), AccountInput.CheckSnam(snam, nameof(snam))))
+            var badSnam = Invalid(nameof(snam), AccountInput.CheckSnam(snam, nameof(snam)));
+            var badIfMatch = !TryGetIfMatch(out var precondition);
+            if (badSnam || badIfMatch)
             {
                 return Task.FromResult<ActionResult>(ValidationProblem(ModelState));
             }
             return Run("Delete account", async () =>
-                await _accountService.DeleteAccountBySnam(snam, ChangedBy) ? NoContent() : NotFound());
+            {
+                var result = await _accountService.DeleteAccountBySnam(snam, ChangedBy, precondition);
+                return result.Outcome switch
+                {
+                    DeleteOutcome.Deleted => NoContent(),
+                    DeleteOutcome.PreconditionFailed => PreconditionFailed(result.Account),
+                    _ => NotFound(),
+                };
+            });
         }
 
         public const int DefaultChangesLimit = 50;
@@ -188,7 +211,55 @@ namespace Demo.Controllers
         // The name of the API key making the request (see ApiKeyAuthentication.cs), for the audit trail.
         private string ChangedBy => User.Identity?.Name;
 
-        private ActionResult OkOrNotFound(Account account) => account is null ? NotFound() : Ok(account);
+        // 200 with the account and its ETag, or 404.
+        private ActionResult WithETag(Account account)
+        {
+            if (account is null)
+            {
+                return NotFound();
+            }
+            Response.Headers.ETag = AccountETag.For(account).ToString();
+            return Ok(account);
+        }
+
+        // Like WithETag, but 304 (with no body) when If-None-Match has the account's current ETag.
+        private ActionResult CurrentAccount(Account account)
+        {
+            var ifNoneMatch = Request.GetTypedHeaders().IfNoneMatch;
+            if (account is not null && ifNoneMatch.Count > 0 && AccountETag.MatchesAnyWeakly(ifNoneMatch, account))
+            {
+                Response.Headers.ETag = AccountETag.For(account).ToString();
+                return StatusCode(StatusCodes.Status304NotModified);
+            }
+            return WithETag(account);
+        }
+
+        // Reads If-Match. No header gives no precondition; a header that isn't a list of ETags (or *)
+        // is a 400, so a client never thinks it's protected when it isn't.
+        private bool TryGetIfMatch(out Func<Account, bool> precondition)
+        {
+            precondition = null;
+            var raw = Request.Headers.IfMatch;
+            if (raw.Count == 0)
+            {
+                return true;
+            }
+            if (!EntityTagHeaderValue.TryParseStrictList(raw, out var tags) || tags.Count == 0)
+            {
+                ModelState.AddModelError("If-Match", "If-Match must be an ETag from this API, such as \"0123abcd...\", or *.");
+                return false;
+            }
+            precondition = account => AccountETag.MatchesAny(tags, account);
+            return true;
+        }
+
+        // 412 with the account's current ETag, so the client can read it again and retry.
+        private ActionResult PreconditionFailed(Account current)
+        {
+            Response.Headers.ETag = AccountETag.For(current).ToString();
+            return Problem(statusCode: StatusCodes.Status412PreconditionFailed, title: "The account has changed.",
+                detail: "The account no longer matches the ETag in If-Match, so nothing was changed. Read it again and retry.");
+        }
 
         private bool Invalid(string key, string error)
         {
