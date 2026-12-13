@@ -7,6 +7,7 @@ namespace Demo.Services.Services
     public interface IAccountService
     {
         Task<IEnumerable<Account>> GetAllAccounts();
+        Task<AccountPage> FindAccounts(string search, int skip, int take);
         ValueTask<Account> GetAccount(string searchInput);
         ValueTask<Account> GetAccountById(int accountId);
         ValueTask<Account> GetAccountBySnam(string snam);

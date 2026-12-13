@@ -8,6 +8,7 @@ namespace Demo.Services.Queries
     public interface IDataContext
     {
         string GetAllAccounts { get; }
+        string FindAccounts { get; }
         string GetAccount { get; }
         string GetAccountById { get; }
         string GetAccountBySnam { get; }

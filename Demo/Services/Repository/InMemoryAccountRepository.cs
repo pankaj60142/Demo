@@ -29,6 +29,22 @@ namespace Demo.Services.Repository
             }
         }
 
+        public Task<AccountPage> FindAccounts(string search, int skip, int take)
+        {
+            lock (_lock)
+            {
+                var matches = _accounts.Where(a => Matches(a, search)).OrderBy(a => a.AccountID).ToList();
+                return Task.FromResult(new AccountPage(matches.Skip(skip).Take(take).Select(Copy).ToList(), matches.Count));
+            }
+        }
+
+        // Like FindAccounts' SQL: part of the name or Snam (ignoring case), or the whole AccountID.
+        public static bool Matches(Account account, string search) =>
+            search is null
+            || (account.AccountName ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+            || (account.Snam ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
+            || account.AccountID.ToString(System.Globalization.CultureInfo.InvariantCulture) == search;
+
         public ValueTask<Account> GetAccount(string searchInput)
         {
             lock (_lock)

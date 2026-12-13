@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Demo.Controllers
@@ -28,12 +29,71 @@ namespace Demo.Controllers
             _accountService = accountService;
         }
 
-        /// <summary>Lists every account.</summary>
+        public const int DefaultPageSize = 100;
+        public const int MaxPageSize = 500;
+        public const string TotalCountHeader = "X-Total-Count";
+
+        /// <summary>Lists accounts in AccountID order: every account, or those matching a search, all at once or a page at a time.</summary>
+        /// <remarks>The X-Total-Count header says how many accounts match. With page or pageSize, only that page is returned,
+        /// and the Link header has the URLs of the first, previous, next and last pages. A page past the end is an empty list.</remarks>
+        /// <param name="search">Only accounts whose AccountName or Snam contains this text (ignoring case), or whose AccountID is this number.</param>
+        /// <param name="page">Which page, from 1 (default 1).</param>
+        /// <param name="pageSize">Accounts per page: 1 to 500 (default 100). Without page or pageSize, every matching account is returned.</param>
         [HttpGet]
         [ProducesResponseType<IEnumerable<Account>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
-        public Task<ActionResult<IEnumerable<Account>>> GetAll() =>
-            Run<IEnumerable<Account>>("List accounts", async () => Ok(await _accountService.GetAllAccounts()));
+        public Task<ActionResult<IEnumerable<Account>>> GetAll([FromQuery] string search, [FromQuery] int? page, [FromQuery] int? pageSize)
+        {
+            search = AccountInput.Clean(search);
+            var badSearch = search.Length > Account.AccountNameMaxLength
+                && Invalid(nameof(search), $"search must be {Account.AccountNameMaxLength} characters or fewer.");
+            var badPage = page < 1 && Invalid(nameof(page), "page must be 1 or more.");
+            var badPageSize = pageSize is < 1 or > MaxPageSize
+                && Invalid(nameof(pageSize), $"pageSize must be between 1 and {MaxPageSize}.");
+            if (badSearch || badPage || badPageSize)
+            {
+                return Task.FromResult<ActionResult<IEnumerable<Account>>>(ValidationProblem(ModelState));
+            }
+
+            var paged = page.HasValue || pageSize.HasValue;
+            var number = page ?? 1;
+            var size = pageSize ?? DefaultPageSize;
+            return Run<IEnumerable<Account>>("List accounts", async () =>
+            {
+                var result = paged
+                    ? await _accountService.FindAccounts(search.Length > 0 ? search : null, (int)Math.Min((long)(number - 1) * size, int.MaxValue), size)
+                    : await _accountService.FindAccounts(search.Length > 0 ? search : null, 0, int.MaxValue);
+                Response.Headers[TotalCountHeader] = result.Total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (paged)
+                {
+                    Response.Headers.Link = PageLinks(search, number, size, result.Total);
+                }
+                return Ok(result.Accounts);
+            });
+        }
+
+        // RFC 8288 links to the first, previous, next and last pages, relative to this endpoint.
+        private string PageLinks(string search, int number, int size, int total)
+        {
+            var last = Math.Max(1, (int)Math.Ceiling(total / (double)size));
+            string Link(int n, string rel)
+            {
+                var query = QueryString.Create(new Dictionary<string, string>
+                {
+                    ["search"] = search.Length > 0 ? search : null,
+                    ["page"] = n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["pageSize"] = size.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                }.Where(p => p.Value is not null));
+                return $"<{Request.PathBase}{Request.Path}{query}>; rel=\"{rel}\"";
+            }
+
+            var links = new List<string> { Link(1, "first") };
+            if (number > 1) links.Add(Link(Math.Min(number - 1, last), "prev"));
+            if (number < last) links.Add(Link(number + 1, "next"));
+            links.Add(Link(last, "last"));
+            return string.Join(", ", links);
+        }
 
         /// <summary>Gets one account by its AccountID.</summary>
         /// <remarks>The ETag header identifies this version of the account. Send it back in If-None-Match to get 304 if it hasn't changed.</remarks>

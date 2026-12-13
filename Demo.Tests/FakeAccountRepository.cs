@@ -28,6 +28,13 @@ namespace Demo.Tests
             return Task.FromResult<IEnumerable<Account>>(Accounts.ToList());
         }
 
+        public Task<AccountPage> FindAccounts(string search, int skip, int take)
+        {
+            ThrowIfRequested();
+            var matches = Accounts.Where(a => InMemoryAccountRepository.Matches(a, search)).OrderBy(a => a.AccountID).ToList();
+            return Task.FromResult(new AccountPage(matches.Skip(skip).Take(take).ToList(), matches.Count));
+        }
+
         public ValueTask<Account> GetAccount(string searchInput)
         {
             ThrowIfRequested();

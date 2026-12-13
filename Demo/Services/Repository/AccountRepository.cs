@@ -23,6 +23,22 @@ namespace Demo.Services.Repository
             return await WithConnection(async conn => await conn.QueryAsync<Account>(_dataContext.GetAllAccounts));
         }
 
+        public async Task<AccountPage> FindAccounts(string search, int skip, int take)
+        {
+            return await WithConnection(async conn =>
+            {
+                using var results = await conn.QueryMultipleAsync(_dataContext.FindAccounts,
+                    new { Search = search, Pattern = search is null ? null : "%" + EscapeLike(search) + "%", Skip = skip, Take = take });
+                var total = await results.ReadSingleAsync<int>();
+                var accounts = (await results.ReadAsync<Account>()).ToList();
+                return new AccountPage(accounts, total);
+            });
+        }
+
+        // So %, _ and [ in a search are matched as themselves.
+        private static string EscapeLike(string text) =>
+            text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
+
         public async ValueTask<Account> GetAccount(string searchInput)
         {
             return await WithConnection(async conn =>

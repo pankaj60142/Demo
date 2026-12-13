@@ -280,6 +280,7 @@ namespace Demo.Tests
             }
 
             public Task<IEnumerable<Account>> GetAllAccounts() => inner.GetAllAccounts();
+            public Task<AccountPage> FindAccounts(string search, int skip, int take) => inner.FindAccounts(search, skip, take);
             public ValueTask<Account> GetAccount(string searchInput) => inner.GetAccount(searchInput);
             public ValueTask<Account> GetAccountById(int accountId) => inner.GetAccountById(accountId);
             public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null) =>

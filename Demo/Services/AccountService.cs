@@ -17,6 +17,8 @@ namespace Demo.Services
 
         public Task<IEnumerable<Account>> GetAllAccounts() => _accountRepository.GetAllAccounts();
 
+        public Task<AccountPage> FindAccounts(string search, int skip, int take) => _accountRepository.FindAccounts(search, skip, take);
+
         public ValueTask<Account> GetAccount(string searchInput) => _accountRepository.GetAccount(searchInput);
 
         public ValueTask<Account> GetAccountById(int accountId) => _accountRepository.GetAccountById(accountId);
