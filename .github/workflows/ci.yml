@@ -44,8 +44,19 @@ jobs:
       - name: Build
         run: dotnet build Demo.sln --configuration Release --no-restore
 
+      # Coverage of the app (not the tests) in Cobertura format; the coverage job below merges it with the SQL Server tests'.
       - name: Test
-        run: dotnet test --solution Demo.sln --configuration Release --no-build
+        run: >-
+          dotnet test --solution Demo.sln --configuration Release --no-build --results-directory coverage
+          -- --coverage --coverage-output-format cobertura --coverage-output unit.cobertura.xml
+          --coverage-settings "$PWD/Demo.Tests/coverage.config"
+
+      - name: Keep the coverage file
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-unit
+          path: coverage/unit.cobertura.xml
+          retention-days: 7
 
   sql-server-tests:
     runs-on: ubuntu-latest
@@ -81,7 +92,53 @@ jobs:
         run: dotnet build Demo.sln --configuration Release
 
       - name: SQL Server tests (database script, queries, Log table)
-        run: dotnet test --solution Demo.sln --configuration Release --no-build -- --filter-class "Demo.Tests.SqlServerTests"
+        run: >-
+          dotnet test --solution Demo.sln --configuration Release --no-build --results-directory coverage
+          -- --filter-class "Demo.Tests.SqlServerTests"
+          --coverage --coverage-output-format cobertura --coverage-output sql.cobertura.xml
+          --coverage-settings "$PWD/Demo.Tests/coverage.config"
+
+      - name: Keep the coverage file
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-sql
+          path: coverage/sql.cobertura.xml
+          retention-days: 7
+
+  # Merges the coverage of both test jobs, shows a summary on the run's page
+  # and keeps the full HTML report as the "coverage-report" artifact.
+  coverage:
+    needs: [build-and-test, sql-server-tests]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Get the coverage files
+        uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-*
+          path: coverage
+          merge-multiple: true
+
+      - name: Merge them into one report
+        run: |
+          dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
+          reportgenerator -reports:"coverage/*.cobertura.xml" -targetdir:coverage/report \
+            -reporttypes:"Html;MarkdownSummaryGithub" -sourcedirs:"$PWD" -title:"Demo"
+          cat coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the HTML report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-report
+          path: coverage/report
+          retention-days: 14
 
   docker-compose:
     runs-on: ubuntu-latest
