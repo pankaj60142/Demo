@@ -42,6 +42,7 @@ Demo/
   DatabaseHealthCheck.cs             # Database check behind GET /health
   ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
   RateLimiting.cs                    # Requests per minute for each client
+  Deprecation.cs                     # Deprecation, Sunset and Link headers on the old endpoints
   AccountETag.cs                     # ETags for accounts
   Controllers/AccountsController.cs  # API endpoints (/accounts)
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
@@ -67,6 +68,7 @@ Demo.Tests/
   RateLimitingTests.cs               # Tests for the request limits
   ETagTests.cs                       # Tests for ETags, If-Match and If-None-Match
   PagingTests.cs                     # Tests for search and paging on GET /accounts
+  DeprecationTests.cs                # Tests for the old endpoints' deprecation headers
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
@@ -325,6 +327,18 @@ A `400` from these endpoints is a [validation problem](https://www.rfc-editor.or
 ### Account (deprecated)
 
 The original endpoints still work exactly as before, so existing clients don't break. The OpenAPI description marks them as deprecated, and new clients should use the routes above.
+
+Every response from them, errors included, also says so in headers that clients and monitoring tools can act on:
+
+```
+Deprecation: @1797033600
+Link: </accounts>; rel="successor-version", <https://github.com/pankaj60142/Demo/blob/master/README.md#account-deprecated>; rel="deprecation"; type="text/html"
+```
+
+- `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) is when they were deprecated: 12 December 2026, in Unix time.
+- The `successor-version` link is the endpoint to use instead, with the request's values filled in. For example, `GET /Account/GetAccount?searchParameter=Happy` links to `/accounts/search?term=Happy`.
+- To announce a removal date, set `Deprecation:Sunset` (for example `"2027-06-30"`, or the `Deprecation__Sunset` environment variable). The responses then carry a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)). If the value isn't a date, the app logs a warning and sends no `Sunset`.
+- Each call is logged (Information level) with the API key's name or the caller's IP address, so you can see who still uses them before removing them.
 
 | Method | Route                     | Query parameters               | Replaced by | Description |
 |--------|---------------------------|--------------------------------|-------------|-------------|

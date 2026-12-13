@@ -97,6 +97,7 @@ Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
 
 // In Development, WebApplication shows the developer exception page automatically.
 app.UseHttpsRedirection();
+app.UseDeprecationHeaders(); // Deprecation, Link and Sunset headers on the old /Account endpoints
 app.UseAuthentication();
 app.UseRateLimiter(); // after authentication, to count by key name; before authorization, so wrong keys count too
 app.UseAuthorization();
@@ -123,6 +124,12 @@ if (!app.Environment.IsDevelopment())
             "API key {Name} is stored as the key itself. Consider storing its SHA-256 hash instead (\"{Prefix}...\", see the README).",
             key.Name, ApiKeyAuthenticationHandler.HashPrefix);
     }
+}
+
+if (!string.IsNullOrWhiteSpace(app.Configuration[Deprecation.SunsetSetting]) && Deprecation.Sunset(app.Configuration) is null)
+{
+    app.Logger.LogWarning("{Setting} is \"{Value}\", which isn't a date (use yyyy-MM-dd), so no Sunset header is sent.",
+        Deprecation.SunsetSetting, app.Configuration[Deprecation.SunsetSetting]);
 }
 
 app.MapControllers();
