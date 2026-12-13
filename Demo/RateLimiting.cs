@@ -1,0 +1,92 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using System;
+using System.Globalization;
+using System.Threading;
+using System.Threading.RateLimiting;
+using System.Threading.Tasks;
+
+namespace Demo
+{
+    // Limits how many requests each client can make per minute, so one busy or broken client
+    // can't crowd out the others or guess API keys quickly.
+    //
+    // Two limits, from the RateLimiting section (0 turns one off):
+    //   ReadsPerMinute   endpoints anyone can call (default 600)
+    //   WritesPerMinute  endpoints that need an API key, whether or not the key is right (default 120)
+    // A client is its API key's name when it sends a valid key, otherwise its IP address.
+    // /health is never limited. Over the limit, the API answers 429 with Retry-After.
+    public static class RateLimiting
+    {
+        public const string Section = "RateLimiting";
+        public const int DefaultReadsPerMinute = 600;
+        public const int DefaultWritesPerMinute = 120;
+
+        public static IServiceCollection AddDemoRateLimiting(this IServiceCollection services) =>
+            services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+                options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(Partition);
+                options.OnRejected = OnRejectedAsync;
+            });
+
+        private static RateLimitPartition<string> Partition(HttpContext context)
+        {
+            if (context.Request.Path.StartsWithSegments("/health"))
+            {
+                return RateLimitPartition.GetNoLimiter("health");
+            }
+
+            var metadata = context.GetEndpoint()?.Metadata;
+            var isWrite = metadata?.GetMetadata<IAuthorizeData>() is not null && metadata.GetMetadata<IAllowAnonymous>() is null;
+            var (kind, defaultLimit) = isWrite ? ("Writes", DefaultWritesPerMinute) : ("Reads", DefaultReadsPerMinute);
+
+            // Read on each request, so a changed setting applies to new partitions without a restart.
+            var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+            var limit = configuration.GetValue<int?>($"{Section}:{kind}PerMinute") ?? defaultLimit;
+            if (limit <= 0)
+            {
+                return RateLimitPartition.GetNoLimiter("unlimited");
+            }
+
+            // The limit is part of the key so that changing it starts a fresh count.
+            return RateLimitPartition.GetFixedWindowLimiter($"{kind}|{limit}|{ClientOf(context)}", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = limit,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            });
+        }
+
+        // The API key's name, or the IP address for requests without a valid key.
+        public static string ClientOf(HttpContext context) =>
+            context.User.Identity?.IsAuthenticated == true
+                ? "key:" + context.User.Identity.Name
+                : "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+
+        private static async ValueTask OnRejectedAsync(OnRejectedContext rejected, CancellationToken cancellationToken)
+        {
+            var context = rejected.HttpContext;
+            var retryAfter = rejected.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait)
+                ? Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds))
+                : 60;
+            context.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
+
+            context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RateLimiting))
+                .LogWarning("Too many requests from {Client}: refused {Method} {Path}.", ClientOf(context), context.Request.Method, context.Request.Path);
+
+            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = StatusCodes.Status429TooManyRequests,
+                Title = "Too many requests",
+                Detail = $"This client has made too many requests. Try again in {retryAfter} seconds.",
+            }, options: null, contentType: "application/problem+json", cancellationToken);
+        }
+    }
+}

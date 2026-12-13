@@ -47,6 +47,9 @@ builder.Services.AddAuthentication(ApiKeyAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, null);
 builder.Services.AddAuthorization();
 
+// Requests per minute for each client, from the RateLimiting section (see RateLimiting.cs).
+builder.Services.AddDemoRateLimiting();
+
 // Writes batched log4net entries to the Log table every few seconds and at shutdown.
 builder.Services.AddHostedService<Log4NetFlushService>();
 
@@ -95,6 +98,7 @@ Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
 // In Development, WebApplication shows the developer exception page automatically.
 app.UseHttpsRedirection();
 app.UseAuthentication();
+app.UseRateLimiter(); // after authentication, to count by key name; before authorization, so wrong keys count too
 app.UseAuthorization();
 
 var apiKeys = ApiKeyAuthenticationHandler.ConfiguredKeys(app.Configuration);
