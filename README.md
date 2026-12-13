@@ -41,6 +41,7 @@ Demo/
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
   ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
+  RateLimiting.cs                    # Requests per minute for each client
   Controllers/AccountsController.cs  # API endpoints (/accounts)
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
   Models/UpdateAccountNameRequest.cs # Request body for renaming an account
@@ -62,6 +63,7 @@ Demo.Tests/
   OpenApiTests.cs                    # Tests for the OpenAPI description and Scalar page
   HealthCheckTests.cs                # Tests for GET /health
   ApiKeyAuthenticationTests.cs       # Tests for which endpoints need an API key
+  RateLimitingTests.cs               # Tests for the request limits
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
@@ -233,6 +235,27 @@ Use `printf %s`, not `echo`, so no newline is hashed with the key. Plain and has
 
 A request without a valid key gets `401`, with a `WWW-Authenticate: ApiKey header="X-Api-Key"` header and a body saying whether the key was missing or unknown. Keys are sent in plain text in the header, so use HTTPS anywhere other than your own machine.
 
+### Rate limits
+
+Each client can make a limited number of requests per minute, so one busy or broken client can't crowd out the others, and API keys can't be guessed quickly:
+
+```json
+"RateLimiting": {
+  "ReadsPerMinute": 600,
+  "WritesPerMinute": 120
+}
+```
+
+- **Reads** are the endpoints anyone can call. **Writes** are the ones that need an [API key](#api-keys), and the two are counted separately.
+- A client that sends a valid key is counted by the key's name, so each key has its own count. Anything else, including a request with a wrong key, is counted by IP address.
+- `/health` is never limited.
+- Set a value to `0` to turn that limit off. A changed value applies without a restart (counts start again).
+- The counts are kept in memory, per running copy of the API, and start again each minute.
+
+Over the limit, the API answers `429 Too Many Requests` with a `Retry-After` header (seconds until the minute is up) and a problem-details body. The app logs a warning for each refused request.
+
+Behind a reverse proxy or load balancer, every request comes from the proxy's address, so clients without a key share one count. Raise `ReadsPerMinute`, or set it to `0` and limit at the proxy instead.
+
 ## Prerequisites
 
 - [Visual Studio 2026](https://visualstudio.microsoft.com/) (Community edition is fine, updated to a version that supports .NET 11) with the **ASP.NET and web development** workload, or the [.NET 11 SDK](https://dotnet.microsoft.com/download) if you're using the command line
@@ -273,7 +296,7 @@ A request without a valid key gets `401`, with a `WWW-Authenticate: ApiKey heade
 
 ### Accounts (current)
 
-Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, and return `401` without one.
+Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, and return `401` without one. Any endpoint except `/health` can return `429` when a client goes over its [rate limit](#rate-limits).
 
 | Method | Route | Description |
 |--------|-------|-------------|
