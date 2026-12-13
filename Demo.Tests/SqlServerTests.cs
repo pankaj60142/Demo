@@ -192,6 +192,36 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task NewApi_SearchesAndPages()
+        {
+            RequireSqlServer();
+            SqlServerDatabase.Execute("Demo", """
+                INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('100% Happy', 'PCT001'), ('Under_score', 'UND001'), ('Brackets [x]', 'BRK001');
+                """);
+            using var factory = CreateFactory();
+            var client = factory.CreateClient();
+
+            async Task<string[]> Snams(string query)
+            {
+                var accounts = await client.GetFromJsonAsync<List<Account>>("/accounts" + query, Ct);
+                return accounts.Select(a => a.Snam).ToArray();
+            }
+
+            // LIKE's wildcards in a search are matched as themselves.
+            Assert.Equal(new[] { "PCT001" }, await Snams("?search=%25"));
+            Assert.Equal(new[] { "UND001" }, await Snams("?search=_"));
+            Assert.Equal(new[] { "BRK001" }, await Snams("?search=[x]"));
+            Assert.Equal(new[] { "TST001", "PCT001" }, await Snams("?search=happy"));
+            Assert.Equal(new[] { "TST002" }, await Snams("?search=2"));
+
+            // Paging in AccountID order, with the total.
+            var page = await client.GetAsync("/accounts?page=2&pageSize=4", Ct);
+            Assert.Equal("6", Assert.Single(page.Headers.GetValues("X-Total-Count")));
+            Assert.Equal(new[] { "BRK001", "UND001" }.Order(), (await page.Content.ReadFromJsonAsync<List<Account>>(Ct)).Select(a => a.Snam).Order());
+            Assert.Equal(new[] { "TST001", "TST002", "TST003", "PCT001", "UND001", "BRK001" }, await Snams(""));
+        }
+
+        [Fact]
         public async Task Repository_ExpectedName_MustMatchExactly()
         {
             RequireSqlServer();

@@ -8,6 +8,11 @@ namespace Demo.Services.Repository
     public interface IAccountRepository
     {
         Task<IEnumerable<Account>> GetAllAccounts();
+
+        // Accounts in AccountID order, skipping the first skip and returning at most take, and how many match in all.
+        // search: null for every account; otherwise accounts whose name or Snam contains it (ignoring case),
+        // or whose AccountID is it.
+        Task<AccountPage> FindAccounts(string search, int skip, int take);
         ValueTask<Account> GetAccount(string searchInput);
         ValueTask<Account> GetAccountById(int accountId);
         ValueTask<Account> GetAccountBySnam(string snam);

@@ -42,6 +42,7 @@ Demo/
   DatabaseHealthCheck.cs             # Database check behind GET /health
   ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
   RateLimiting.cs                    # Requests per minute for each client
+  AccountETag.cs                     # ETags for accounts
   Controllers/AccountsController.cs  # API endpoints (/accounts)
   Controllers/AccountController.cs   # Original endpoints (/Account), deprecated
   Models/UpdateAccountNameRequest.cs # Request body for renaming an account
@@ -64,6 +65,8 @@ Demo.Tests/
   HealthCheckTests.cs                # Tests for GET /health
   ApiKeyAuthenticationTests.cs       # Tests for which endpoints need an API key
   RateLimitingTests.cs               # Tests for the request limits
+  ETagTests.cs                       # Tests for ETags, If-Match and If-None-Match
+  PagingTests.cs                     # Tests for search and paging on GET /accounts
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
@@ -300,11 +303,11 @@ Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, an
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| GET    | `/accounts` | Returns every account. |
+| GET    | `/accounts` | Returns accounts in AccountID order: all of them, or with `?search=` those whose AccountName or Snam contains the text (any case) or whose AccountID is the number. Add `page` and `pageSize` for one page at a time (see [Paging](#paging)). The `X-Total-Count` header says how many match. |
 | POST   | `/accounts` 🔑 | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
 | GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
 | GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
-| GET    | `/accounts/search?term=` | Returns the first account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. |
+| GET    | `/accounts/search?term=` | Returns the **first** account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. To get every match, use `GET /accounts?search=`. |
 | PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. With `If-Match`, `412` if the account has changed. |
 | GET    | `/accounts/changes` 🔑 | Lists who created, renamed or deleted accounts, newest first (see [Audit trail](#audit-trail)). Optional `snam` (any case) and `limit` (1 to 500, default 50); `400` otherwise. |
 | DELETE | `/accounts/by-snam/{snam}` 🔑 | Deletes the account with that Snam (any case). Returns `204`, or `404` if no account has that Snam. With `If-Match`, `412` if the account has changed. |
@@ -330,6 +333,28 @@ The original endpoints still work exactly as before, so existing clients don't b
 | PUT    | `/Account/UpdateAccount` 🔑 | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
 
 On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
+
+### Paging
+
+`GET /accounts` returns every matching account unless you ask for a page:
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `search` | none | Only accounts whose AccountName or Snam **contains** this text (any case), or whose AccountID **is** this number. `%`, `_` and `[` are matched as themselves. Up to 240 characters. |
+| `page` | 1 | Which page, from 1. |
+| `pageSize` | 100 | Accounts per page, 1 to 500. |
+
+Without `page` or `pageSize`, the whole list comes back, as before. With either, you get one page, and a `Link` header ([RFC 8288](https://www.rfc-editor.org/rfc/rfc8288)) with the URLs of the `first`, `prev`, `next` and `last` pages. Follow `next` until there isn't one. A page past the end is an empty list. `X-Total-Count` is always the number of matching accounts. Bad values get `400`.
+
+```
+GET /accounts?search=tst&page=2&pageSize=2
+
+X-Total-Count: 3
+Link: </accounts?search=tst&page=1&pageSize=2>; rel="first", </accounts?search=tst&page=1&pageSize=2>; rel="prev", </accounts?search=tst&page=2&pageSize=2>; rel="last"
+[ { "accountID": 3, "accountName": "Good", "snam": "TST003" } ]
+```
+
+For a large table, use pages: the whole list is read in one go. Pages are counted afresh on each request, so if accounts are added or deleted while you page through, one can be skipped or shown twice.
 
 ### ETags and safe changes
 

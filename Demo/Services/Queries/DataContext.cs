@@ -9,6 +9,15 @@ namespace Demo.Services.Queries
     {
         public string GetAllAccounts => "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS]";
 
+        // Two results: how many accounts match, then one page of them in AccountID order. @Search null matches
+        // every account; otherwise an account matches when its name or Snam contains @Pattern's text (a LIKE
+        // pattern with \ as the escape character), or its AccountID is @Search.
+        private const string Matches = "@Search IS NULL OR [AccountName] LIKE @Pattern ESCAPE '\\' OR [Snam] LIKE @Pattern ESCAPE '\\' OR CONVERT(varchar(11), [AccountID]) = @Search";
+        public string FindAccounts =>
+            "SELECT COUNT(*) FROM [dbo].[ACCOUNTS] WHERE " + Matches + ";" +
+            "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS] WHERE " + Matches +
+            " ORDER BY [AccountID] OFFSET @Skip ROWS FETCH NEXT @Take ROWS ONLY";
+
         public string GetAccount => "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS] Where AccountID LIKE @SearchInput  OR AccountName Like @SearchInput   OR Snam Like @SearchInput";
 
         public string GetAccountById => "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS] WHERE [AccountID] = @AccountID";

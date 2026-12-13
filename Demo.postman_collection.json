@@ -102,6 +102,111 @@
 							}
 						},
 						{
+							"name": "List - search",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Finds Lucky by part of its name\", () => pm.expect(pm.response.json().map(a => a.snam)).to.eql([\"TST002\"]));",
+											"pm.test(\"Total is 1\", () => pm.expect(pm.response.headers.get(\"X-Total-Count\")).to.eql(\"1\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts?search=uck",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									],
+									"query": [
+										{
+											"key": "search",
+											"value": "uck"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "List - first page",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"pm.test(\"Returns the first two accounts\", () => pm.expect(pm.response.json().map(a => a.snam)).to.eql([\"TST001\", \"TST002\"]));",
+											"pm.test(\"Total is 3\", () => pm.expect(pm.response.headers.get(\"X-Total-Count\")).to.eql(\"3\"));",
+											"pm.test(\"Links to the next page\", () => pm.expect(pm.response.headers.get(\"Link\")).to.include('</accounts?page=2&pageSize=2>; rel=\"next\"'));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts?pageSize=2",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									],
+									"query": [
+										{
+											"key": "pageSize",
+											"value": "2"
+										}
+									]
+								}
+							}
+						},
+						{
+							"name": "List - page size too big (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Names pageSize\", () => pm.expect(pm.response.json().errors).to.have.property(\"pageSize\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts?pageSize=501",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									],
+									"query": [
+										{
+											"key": "pageSize",
+											"value": "501"
+										}
+									]
+								}
+							}
+						},
+						{
 							"name": "Get account by ID",
 							"event": [
 								{
