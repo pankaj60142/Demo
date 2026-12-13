@@ -31,6 +31,7 @@ namespace Demo.Controllers
         [HttpGet]
         [Route("GetAllAccounts")]
         [Obsolete("Use GET /accounts.")]
+        [DeprecatedEndpoint("/accounts")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
         public async Task<ActionResult<IEnumerable<Account>>> GetAllAccounts()
@@ -53,6 +54,7 @@ namespace Demo.Controllers
         [HttpGet]
         [Route("GetAccount")]
         [Obsolete("Use GET /accounts/search?term=...")]
+        [DeprecatedEndpoint("/accounts/search?term={searchParameter}")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -89,6 +91,7 @@ namespace Demo.Controllers
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [Route("UpdateAccount")]
         [Obsolete("Use PATCH /accounts/by-snam/{snam}.")]
+        [DeprecatedEndpoint("/accounts/by-snam/{snam}")]
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status400BadRequest)]
