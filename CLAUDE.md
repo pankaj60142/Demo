@@ -24,7 +24,7 @@ A .NET 11 Web API for the ACCOUNTS table (Dapper, log4net, SQL Server or an in-m
 
 - **Database schema:** change `Demo DB Script.sql` (new databases) **and** add an idempotent step to `Demo DB Upgrade.sql` (existing databases). Test both with SQL Server, including running the upgrade twice.
 - **API behaviour:** update the tests, `Demo.postman_collection.json` (it must still pass when run twice in a row and leave the sample data as it was), and the README's endpoint tables and examples.
-- **Configuration:** document new settings in the README. Never commit real secrets. The only key in the repository is the development key `local-dev-api-key`.
+- **Configuration:** document new settings in the README. Never commit real secrets. The only key in the repository is the development key `local-dev-api-key`. Real API keys should be configured as `sha256:` hashes (see the README).
 - **The old `/Account` endpoints are deprecated** but must keep working; new features go on `/accounts`.
 
 ## Releases

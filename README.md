@@ -209,6 +209,28 @@ $env:Authentication__ApiKeys__billing_app = "<a long random value>"
 
 To make a random key: `openssl rand -base64 32`, or in PowerShell 7 `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`.
 
+#### Storing hashes instead of keys
+
+Instead of the key itself, the setting can hold its SHA-256 hash, written as `sha256:` and 64 hex digits. Clients still send the key; the API hashes what it receives and compares. That way, anyone who reads the configuration, an environment dump or a log of it learns nothing they can send. Use hashes anywhere other than your own machine; the app logs a reminder at startup for each plain key outside Development.
+
+```json
+"billing-app": "sha256:5f2b0c0e…(64 hex digits)"
+```
+
+To make the hash of a key (give the client the key, and put the hash in the setting):
+
+```bash
+# macOS / Linux
+printf %s "$key" | sha256sum | awk '{print "sha256:" $1}'
+```
+
+```powershell
+# Windows PowerShell 7
+"sha256:" + [Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($key)))
+```
+
+Use `printf %s`, not `echo`, so no newline is hashed with the key. Plain and hashed keys can be mixed, and an entry that starts with `sha256:` but isn't 64 hex digits matches nothing (the app logs a warning at startup). Since only the hash is stored, use a long random key: a short or guessable one can be found from its hash.
+
 A request without a valid key gets `401`, with a `WWW-Authenticate: ApiKey header="X-Api-Key"` header and a body saying whether the key was missing or unknown. Keys are sent in plain text in the header, so use HTTPS anywhere other than your own machine.
 
 ## Prerequisites
