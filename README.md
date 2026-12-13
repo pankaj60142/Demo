@@ -29,7 +29,7 @@ Dockerfile                      # Container image (uses the in-memory database b
 compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 CLAUDE.md                       # How changes are made (for Claude Code and people)
-.github/workflows/ci.yml        # GitHub Actions: build, test and vulnerability check
+.github/workflows/ci.yml        # GitHub Actions: build, test, coverage and vulnerability check
 .github/workflows/release.yml   # One-click release: tag, CI, image and release notes
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
 Demo DB Upgrade.sql             # Brings a database made by an older script up to date
@@ -69,6 +69,7 @@ Demo.Tests/
   ETagTests.cs                       # Tests for ETags, If-Match and If-None-Match
   PagingTests.cs                     # Tests for search and paging on GET /accounts
   DeprecationTests.cs                # Tests for the old endpoints' deprecation headers
+  coverage.config                    # Which code the coverage measures (the app, not the tests)
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
 ```
 
@@ -509,13 +510,35 @@ DEMO_TEST_SQL_SERVER="Server=localhost,1433;User Id=sa;Password=<password>;Trust
 
 1. Restores packages and fails if any NuGet package (including indirect ones) has a known vulnerability.
 2. Builds the solution in Release mode.
-3. Runs the tests.
+3. Runs the tests, measuring [code coverage](#code-coverage).
 
 Two more jobs run alongside it:
-- `sql-server-tests` starts a SQL Server 2025 Express container and runs the SQL Server tests against it.
+- `sql-server-tests` starts a SQL Server 2025 Express container and runs the SQL Server tests against it, also measuring coverage.
 - `docker-compose` starts the Compose stack (below), waits until every service is healthy, then runs the Postman collection against it with Newman.
 
 When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds. On pushes to `master`, release tags and [release](#releases) runs, it also publishes the image (see [Pre-built image](#pre-built-image)).
+
+`coverage` then merges the coverage of both test jobs (see below).
+
+### Code coverage
+
+Both test jobs record which lines of the app the tests run (the tests themselves aren't counted), and the `coverage` job merges the two with [ReportGenerator](https://github.com/danielpalme/ReportGenerator). Open a CI run to see:
+
+- a **summary table** on the run's page: line, branch and method coverage, overall and per class;
+- the **coverage-report** artifact: an HTML report showing each source file with its covered and uncovered lines (kept for 14 days).
+
+It only reports; no minimum is enforced. Coverage is about 88% of lines with the SQL Server tests, and lower without them, since the SQL repository only runs against a real database.
+
+To measure it on your own machine:
+
+```bash
+dotnet test --solution Demo.sln -c Release --results-directory coverage -- --coverage --coverage-output-format cobertura --coverage-output unit.cobertura.xml --coverage-settings "$PWD/Demo.Tests/coverage.config"
+dotnet tool install --global dotnet-reportgenerator-globaltool
+reportgenerator -reports:"coverage/*.cobertura.xml" -targetdir:coverage/report -reporttypes:Html
+# then open coverage/report/index.html
+```
+
+Set `DEMO_TEST_SQL_SERVER` first to include the SQL Server tests. `Demo.Tests/coverage.config` limits the measurement to `Demo.dll`; pass it by its full path (`$PWD/...`; in PowerShell, `"$PWD\Demo.Tests\coverage.config"`), because the test runner looks for it from its own folder. `coverage/` is ignored by git.
 
 ### Dependency updates
 

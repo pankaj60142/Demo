@@ -17,7 +17,7 @@ A .NET 11 Web API for the ACCOUNTS table (Dapper, log4net, SQL Server or an in-m
    export DEMO_TEST_SQL_SERVER='Server=127.0.0.1,1433;User Id=sa;Password=<password>;TrustServerCertificate=True;'
    ```
    Run them for anything that touches SQL, the scripts, logging or the API's behaviour.
-4. Open a pull request to `master` and wait for CI: unit tests, SQL Server tests, Docker Compose with the Postman collection, and the image build.
+4. Open a pull request to `master` and wait for CI: unit tests, SQL Server tests, coverage, Docker Compose with the Postman collection, and the image build. The coverage summary is on the run's page.
 5. **Merge only when the owner says so.**
 
 ## Things that go together

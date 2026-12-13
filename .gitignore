@@ -139,6 +139,9 @@ _TeamCity*
 *.coverage
 *.coveragexml
 
+# Code coverage output and report (see "Code coverage" in the README)
+/coverage/
+
 # NCrunch
 _NCrunch_*
 .*crunch*.local.xml

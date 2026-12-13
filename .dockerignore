@@ -10,3 +10,4 @@ Dockerfile
 .dockerignore
 .env
 compose.yaml
+coverage/
