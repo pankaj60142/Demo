@@ -29,7 +29,7 @@ Dockerfile                      # Container image (uses the in-memory database b
 compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 CLAUDE.md                       # How changes are made (for Claude Code and people)
-.github/workflows/ci.yml        # GitHub Actions: build, test, coverage and vulnerability check
+.github/workflows/ci.yml        # GitHub Actions: build, test, coverage (85% minimum) and vulnerability check
 .github/workflows/release.yml   # One-click release: tag, CI, image and release notes
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
 Demo DB Upgrade.sql             # Brings a database made by an older script up to date
@@ -528,7 +528,7 @@ Two more jobs run alongside it:
 
 When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds. On pushes to `master`, release tags and [release](#releases) runs, it also publishes the image (see [Pre-built image](#pre-built-image)).
 
-`coverage` then merges the coverage of both test jobs (see below).
+`coverage` then merges the coverage of both test jobs and fails if line coverage is below 85% (see below).
 
 ### Code coverage
 
@@ -537,7 +537,7 @@ Both test jobs record which lines of the app the tests run (the tests themselves
 - a **summary table** on the run's page: line, branch and method coverage, overall and per class;
 - the **coverage-report** artifact: an HTML report showing each source file with its covered and uncovered lines (kept for 14 days).
 
-It only reports; no minimum is enforced. Coverage is about 88% of lines with the SQL Server tests, and lower without them, since the SQL repository only runs against a real database.
+The `coverage` job **fails when line coverage of both test jobs together drops below 85%**, and says so on the run's page; the report is still kept, so you can see which lines lost their tests. Coverage is about 88% of lines with the SQL Server tests, and lower without them, since the SQL repository only runs against a real database, so measure with the SQL Server tests before you compare with the minimum. The minimum is `MIN_LINE_COVERAGE` in `.github/workflows/ci.yml`; raise it as coverage grows rather than lowering it to get a change through.
 
 To measure it on your own machine:
 
