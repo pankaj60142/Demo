@@ -672,6 +672,26 @@ docker run --rm -p 8080:8080 \
 
 `ConnectionStrings__log4net` is the connection log4net uses to write to the `Log` table.
 
+## Hosting on IIS
+
+1. Install the **ASP.NET Core Hosting Bundle** for .NET 11 on the server (from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0)), then restart IIS (`iisreset`).
+2. Publish the app and point an IIS site at the output folder. Give the site's application pool **No Managed Code**.
+   ```bash
+   dotnet publish Demo -c Release -o <folder>
+   ```
+3. **Turn off WebDAV for the site.** If the WebDAV Publishing feature is installed, IIS answers `DELETE /accounts/{id}` and `DELETE /accounts/by-snam/{snam}` itself with `405 Method Not Allowed` before the request reaches the API. Remove it in the published `web.config`, inside `<system.webServer>`:
+   ```xml
+   <modules>
+     <remove name="WebDAVModule" />
+   </modules>
+   <handlers>
+     <remove name="WebDAV" />
+     <add name="aspNetCore" path="*" verb="*" modules="AspNetCoreModuleV2" resourceType="Unspecified" />
+   </handlers>
+   ```
+   Or uninstall **WebDAV Publishing** (under Web Server → Common HTTP Features) if nothing else on the server uses it.
+4. Set the connection strings, [API keys](#api-keys) and any other [settings](#configuration) for the site, for example as `<environmentVariable>` entries in `web.config`. The `web.config` in the repository sets `ASPNETCORE_ENVIRONMENT` to `Development`, which serves the Scalar page; remove it or set `Production` for a real site.
+
 ## Releases
 
 Releases are Git tags named after the day they're made: **`V<year>.<month>.<day>`**, without leading zeros. For example, `V2026.12.12` is 12 December 2026 and `V2027.1.5` is 5 January 2027. A second release on the same day gets a number: `V2026.12.12.2`.
