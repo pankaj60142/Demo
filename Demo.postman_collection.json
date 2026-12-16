@@ -2040,6 +2040,7 @@
 											"    pm.expect(snams).to.include.members([\"TST001\", \"TST002\", \"TST003\"]);",
 											"});",
 											"pm.test(\"Says it's deprecated\", () => pm.expect(pm.response.headers.get(\"Deprecation\")).to.match(/^@\\d+$/));",
+											"pm.test(\"Announces its removal date\", () => pm.expect(pm.response.headers.get(\"Sunset\")).to.match(/GMT$/));",
 											"pm.test(\"Names its successor\", () => pm.expect(pm.response.headers.filter(h => h.key.toLowerCase() === \"link\").map(h => h.value).join(\", \")).to.include('</accounts>; rel=\"successor-version\"'));"
 										]
 									}

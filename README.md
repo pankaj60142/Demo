@@ -29,7 +29,7 @@ Dockerfile                      # Container image (uses the in-memory database b
 compose.yaml                    # Docker Compose: API + SQL Server 2025 Express
 global.json                     # .NET SDK version and test runner settings
 CLAUDE.md                       # How changes are made (for Claude Code and people)
-.github/workflows/ci.yml        # GitHub Actions: build, test, coverage and vulnerability check
+.github/workflows/ci.yml        # GitHub Actions: build, test, coverage (85% minimum) and vulnerability check
 .github/workflows/release.yml   # One-click release: tag, CI, image and release notes
 Demo DB Script.sql              # Creates the Demo database, ACCOUNTS and Log tables, sample rows
 Demo DB Upgrade.sql             # Brings a database made by an older script up to date
@@ -335,13 +335,23 @@ Every response from them, errors included, also says so in headers that clients 
 
 ```
 Deprecation: @1797033600
+Sunset: Wed, 30 Jun 2027 00:00:00 GMT
 Link: </accounts>; rel="successor-version", <https://github.com/pankaj60142/Demo/blob/master/README.md#account-deprecated>; rel="deprecation"; type="text/html"
 ```
 
 - `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) is when they were deprecated: 12 December 2026, in Unix time.
 - The `successor-version` link is the endpoint to use instead, with the request's values filled in. For example, `GET /Account/GetAccount?searchParameter=Happy` links to `/accounts/search?term=Happy`.
-- To announce a removal date, set `Deprecation:Sunset` (for example `"2027-06-30"`, or the `Deprecation__Sunset` environment variable). The responses then carry a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)). If the value isn't a date, the app logs a warning and sends no `Sunset`.
+- `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) is the date after which they may be removed: **30 June 2027**. It comes from the `Deprecation:Sunset` setting in `appsettings.json` (`yyyy-MM-dd`, or the `Deprecation__Sunset` environment variable). Set it to an empty value to send no `Sunset`. If the value isn't a date, the app logs a warning and sends no `Sunset`.
 - Each call is logged (Information level) with the API key's name or the caller's IP address, so you can see who still uses them before removing them.
+
+**Retirement timeline**
+
+| When | What happens |
+|------|--------------|
+| 12 December 2026 | Deprecated. The `/accounts` endpoints are released, and the old ones send `Deprecation` and `Link` headers. |
+| Next release | Responses also send `Sunset: Wed, 30 Jun 2027`. Use the deprecation log entries to find the clients that still call the old endpoints, and help each one move to the routes in the table below. |
+| 1 June 2027 | Last check of the logs. If a client still can't move, push the date back (change `Deprecation:Sunset` and this section) rather than break it. |
+| After 30 June 2027 | The old endpoints may be removed in a release, with a note in its release notes. |
 
 | Method | Route                     | Query parameters               | Replaced by | Description |
 |--------|---------------------------|--------------------------------|-------------|-------------|
@@ -535,7 +545,7 @@ Two more jobs run alongside it:
 
 When those three jobs pass, `docker-image` builds the Docker image for `linux/amd64` and `linux/arm64`. On pull requests it only builds. On pushes to `master`, release tags and [release](#releases) runs, it also publishes the image (see [Pre-built image](#pre-built-image)).
 
-`coverage` then merges the coverage of both test jobs (see below).
+`coverage` then merges the coverage of both test jobs and fails if line coverage is below 85% (see below).
 
 ### Code coverage
 
@@ -544,7 +554,7 @@ Both test jobs record which lines of the app the tests run (the tests themselves
 - a **summary table** on the run's page: line, branch and method coverage, overall and per class;
 - the **coverage-report** artifact: an HTML report showing each source file with its covered and uncovered lines (kept for 14 days).
 
-It only reports; no minimum is enforced. Coverage is about 88% of lines with the SQL Server tests, and lower without them, since the SQL repository only runs against a real database.
+The `coverage` job **fails when line coverage of both test jobs together drops below 85%**, and says so on the run's page; the report is still kept, so you can see which lines lost their tests. Coverage is about 88% of lines with the SQL Server tests, and lower without them, since the SQL repository only runs against a real database, so measure with the SQL Server tests before you compare with the minimum. The minimum is `MIN_LINE_COVERAGE` in `.github/workflows/ci.yml`; raise it as coverage grows rather than lowering it to get a change through.
 
 To measure it on your own machine:
 
