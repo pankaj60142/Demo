@@ -1,6 +1,17 @@
 # Demo
 
-A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. When the app runs in Development, it serves an OpenAPI description of the API and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
+A small ASP.NET Core Web API (targeting **.NET 11**) for the `ACCOUNTS` table, backed by SQL Server or an [in-memory database](#in-memory-database-no-sql-server-needed). It uses **Dapper** for data access and **log4net** to write logs to a `Log` table.
+
+What it does:
+
+- Lists accounts, with [search and paging](#paging), and finds one by AccountID, AccountName or Snam.
+- Adds, renames (`PATCH`) and deletes accounts under [`/accounts`](#accounts-current), by AccountID or by Snam. These changes need an [API key](#api-keys), which can be stored as a `sha256:` hash, and each one is recorded in the [audit trail](#audit-trail).
+- Sends [ETags](#etags-and-safe-changes), so clients can skip unchanged reads and avoid overwriting someone else's change.
+- Limits each client's [requests per minute](#rate-limits) and reports database status at [`/health`](#health-check).
+- Keeps the original [`/Account` endpoints](#account-deprecated) working, marked deprecated with a `Sunset` date of **30 June 2027**.
+- In Development, serves an OpenAPI description and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
+
+Every pull request runs [CI](#continuous-integration): unit and SQL Server tests, at least 85% line coverage, and the Postman collection against Docker Compose. [Releases](#releases) publish an image to `ghcr.io/pankaj60142/demo`.
 
 ## The task
 
@@ -663,6 +674,26 @@ docker run --rm -p 8080:8080 \
 ```
 
 `ConnectionStrings__log4net` is the connection log4net uses to write to the `Log` table.
+
+## Hosting on IIS
+
+1. Install the **ASP.NET Core Hosting Bundle** for .NET 11 on the server (from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0)), then restart IIS (`iisreset`).
+2. Publish the app and point an IIS site at the output folder. Give the site's application pool **No Managed Code**.
+   ```bash
+   dotnet publish Demo -c Release -o <folder>
+   ```
+3. **Turn off WebDAV for the site.** If the WebDAV Publishing feature is installed, IIS answers `DELETE /accounts/{id}` and `DELETE /accounts/by-snam/{snam}` itself with `405 Method Not Allowed` before the request reaches the API. Remove it in the published `web.config`, inside `<system.webServer>`:
+   ```xml
+   <modules>
+     <remove name="WebDAVModule" />
+   </modules>
+   <handlers>
+     <remove name="WebDAV" />
+     <add name="aspNetCore" path="*" verb="*" modules="AspNetCoreModuleV2" resourceType="Unspecified" />
+   </handlers>
+   ```
+   Or uninstall **WebDAV Publishing** (under Web Server → Common HTTP Features) if nothing else on the server uses it.
+4. Set the connection strings, [API keys](#api-keys) and any other [settings](#configuration) for the site, for example as `<environmentVariable>` entries in `web.config`. The `web.config` in the repository sets `ASPNETCORE_ENVIRONMENT` to `Development`, which serves the Scalar page; remove it or set `Production` for a real site.
 
 ## Releases
 
