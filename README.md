@@ -1,6 +1,17 @@
 # Demo
 
-A small ASP.NET Core Web API (targeting **.NET 11**) for reading and updating rows in an `ACCOUNTS` table in SQL Server. It uses **Dapper** for data access and **log4net** to write logs to a `Log` table in the same database. When the app runs in Development, it serves an OpenAPI description of the API and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
+A small ASP.NET Core Web API (targeting **.NET 11**) for the `ACCOUNTS` table, backed by SQL Server or an [in-memory database](#in-memory-database-no-sql-server-needed). It uses **Dapper** for data access and **log4net** to write logs to a `Log` table.
+
+What it does:
+
+- Lists accounts, with [search and paging](#paging), and finds one by AccountID, AccountName or Snam.
+- Adds, renames (`PATCH`) and deletes accounts under [`/accounts`](#accounts-current), by AccountID or by Snam. These changes need an [API key](#api-keys), which can be stored as a `sha256:` hash, and each one is recorded in the [audit trail](#audit-trail).
+- Sends [ETags](#etags-and-safe-changes), so clients can skip unchanged reads and avoid overwriting someone else's change.
+- Limits each client's [requests per minute](#rate-limits) and reports database status at [`/health`](#health-check).
+- Keeps the original [`/Account` endpoints](#account-deprecated) working, marked deprecated with a `Sunset` date of **30 June 2027**.
+- In Development, serves an OpenAPI description and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
+
+Every pull request runs [CI](#continuous-integration): unit and SQL Server tests, at least 85% line coverage, and the Postman collection against Docker Compose. [Releases](#releases) publish an image to `ghcr.io/pankaj60142/demo`.
 
 ## The task
 
