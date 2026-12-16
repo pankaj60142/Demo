@@ -12,19 +12,28 @@ namespace Demo
     public class DatabaseHealthCheck : IHealthCheck
     {
         private readonly IConfiguration _configuration;
+        private readonly DatabaseHealthCache _cache;
 
-        public DatabaseHealthCheck(IConfiguration configuration)
+        public DatabaseHealthCheck(IConfiguration configuration, DatabaseHealthCache cache)
         {
             _configuration = configuration;
+            _cache = cache;
         }
 
-        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
         {
             if (DatabaseProvider.IsInMemory(_configuration["Database:Provider"]))
             {
-                return HealthCheckResult.Healthy("In-memory database.");
+                return Task.FromResult(HealthCheckResult.Healthy("In-memory database."));
             }
 
+            // A few seconds' old result is fine for /health, and keeps a flood of requests off the database.
+            var seconds = Math.Max(0, _configuration.GetValue<int?>(DatabaseHealthCache.CacheSecondsSetting) ?? DatabaseHealthCache.DefaultCacheSeconds);
+            return _cache.GetAsync(CheckSqlServerAsync, TimeSpan.FromSeconds(seconds), cancellationToken);
+        }
+
+        private async Task<HealthCheckResult> CheckSqlServerAsync(CancellationToken cancellationToken)
+        {
             try
             {
                 await using var connection = new SqlConnection(_configuration.GetConnectionString("DemoConnection"));
