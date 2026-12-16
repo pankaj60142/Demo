@@ -693,7 +693,7 @@ docker run --rm -p 8080:8080 \
    </handlers>
    ```
    Or uninstall **WebDAV Publishing** (under Web Server → Common HTTP Features) if nothing else on the server uses it.
-4. Set the connection strings, [API keys](#api-keys) and any other [settings](#configuration) for the site, for example as `<environmentVariable>` entries in `web.config`. The `web.config` in the repository sets `ASPNETCORE_ENVIRONMENT` to `Development`, which serves the Scalar page; remove it or set `Production` for a real site.
+4. Set the connection strings, [API keys](#api-keys) and any other [settings](#configuration) for the site, for example as `<environmentVariable>` entries in `web.config`. The `web.config` that `dotnet publish` writes runs the API in Production. Don't set `ASPNETCORE_ENVIRONMENT` to `Development` on a real site: it shows detailed error pages and serves the Scalar page, and the development key `local-dev-api-key` only works there.
 
 ## Releases
 
