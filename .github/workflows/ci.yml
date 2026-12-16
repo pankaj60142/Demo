@@ -105,11 +105,15 @@ jobs:
           path: coverage/sql.cobertura.xml
           retention-days: 7
 
-  # Merges the coverage of both test jobs, shows a summary on the run's page
-  # and keeps the full HTML report as the "coverage-report" artifact.
+  # Merges the coverage of both test jobs, shows a summary on the run's page,
+  # keeps the full HTML report as the "coverage-report" artifact and fails
+  # when line coverage drops below MIN_LINE_COVERAGE percent.
   coverage:
     needs: [build-and-test, sql-server-tests]
     runs-on: ubuntu-latest
+    env:
+      # The minimum line coverage, in percent (see README, "Code coverage").
+      MIN_LINE_COVERAGE: 85
 
     steps:
       - uses: actions/checkout@v7
@@ -130,15 +134,27 @@ jobs:
         run: |
           dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
           reportgenerator -reports:"coverage/*.cobertura.xml" -targetdir:coverage/report \
-            -reporttypes:"Html;MarkdownSummaryGithub" -sourcedirs:"$PWD" -title:"Demo"
+            -reporttypes:"Html;MarkdownSummaryGithub;Cobertura" -sourcedirs:"$PWD" -title:"Demo"
           cat coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
 
+      # Kept even when the check below fails, so the uncovered lines can be found.
       - name: Keep the HTML report
         uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage/report
           retention-days: 14
+
+      - name: Check the minimum line coverage
+        run: |
+          line_rate=$(grep -o 'line-rate="[0-9.]*"' coverage/report/Cobertura.xml | head -1 | grep -o '[0-9.]*')
+          percent=$(awk -v r="$line_rate" 'BEGIN { printf "%.1f", r * 100 }')
+          echo "Line coverage: $percent% (minimum $MIN_LINE_COVERAGE%)"
+          if awk -v p="$percent" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(p < m) }'; then
+            echo "::error::Line coverage is $percent%, below the minimum of $MIN_LINE_COVERAGE%"
+            echo "**Line coverage $percent% is below the minimum of $MIN_LINE_COVERAGE%.**" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
   docker-compose:
     runs-on: ubuntu-latest
