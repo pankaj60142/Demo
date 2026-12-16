@@ -203,7 +203,8 @@ The keys the API accepts are listed under `Authentication:ApiKeys`. Give each cl
 Names can be up to 100 characters. Keys can also be listed without names (`"ApiKeys": [ "<key>" ]`), in which case the audit trail names them after their position: `ApiKeys:0`, `ApiKeys:1` and so on.
 
 - `appsettings.json` lists **no keys**, so until you add one, nobody can change accounts (the app logs a warning at startup). Reading still works.
-- `appsettings.Development.json` lists the key `local-dev-api-key`, named `local-dev`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. It's in the repository, so only use it locally.
+- `appsettings.Development.json` lists the key `local-dev-api-key`, named `local-dev`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. Because it's in the repository, the API **accepts it only in the Development environment**: anywhere else it is refused however it is configured (plain or hashed), and the app logs an error at startup. `appsettings.Development.json` is also left out of published builds and the Docker image.
+- When you host the API in IIS, `dotnet publish` writes the `web.config`, which runs it in Production. Don't set `ASPNETCORE_ENVIRONMENT` to `Development` on a server.
 - Keys are case-sensitive and are checked on every request, so adding or removing one in `appsettings.json` takes effect without a restart.
 
 Don't commit real keys. Set them with environment variables instead. The last part of the variable name is the key's name; use letters, digits and underscores so every shell accepts it:
@@ -644,6 +645,8 @@ The **Scalar page and OpenAPI description** are only turned on in Development. T
 ```bash
 docker run --rm -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Development demo-api
 ```
+
+Development also shows detailed error pages, so don't use it for a deployment. The image doesn't include `appsettings.Development.json`, so pass a key as shown above if you also want to make changes.
 
 Then open `http://localhost:8080/scalar` (or `http://localhost:8080/openapi/v1.json`).
 
