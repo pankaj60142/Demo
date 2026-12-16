@@ -333,13 +333,23 @@ Every response from them, errors included, also says so in headers that clients 
 
 ```
 Deprecation: @1797033600
+Sunset: Wed, 30 Jun 2027 00:00:00 GMT
 Link: </accounts>; rel="successor-version", <https://github.com/pankaj60142/Demo/blob/master/README.md#account-deprecated>; rel="deprecation"; type="text/html"
 ```
 
 - `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) is when they were deprecated: 12 December 2026, in Unix time.
 - The `successor-version` link is the endpoint to use instead, with the request's values filled in. For example, `GET /Account/GetAccount?searchParameter=Happy` links to `/accounts/search?term=Happy`.
-- To announce a removal date, set `Deprecation:Sunset` (for example `"2027-06-30"`, or the `Deprecation__Sunset` environment variable). The responses then carry a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)). If the value isn't a date, the app logs a warning and sends no `Sunset`.
+- `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) is the date after which they may be removed: **30 June 2027**. It comes from the `Deprecation:Sunset` setting in `appsettings.json` (`yyyy-MM-dd`, or the `Deprecation__Sunset` environment variable). Set it to an empty value to send no `Sunset`. If the value isn't a date, the app logs a warning and sends no `Sunset`.
 - Each call is logged (Information level) with the API key's name or the caller's IP address, so you can see who still uses them before removing them.
+
+**Retirement timeline**
+
+| When | What happens |
+|------|--------------|
+| 12 December 2026 | Deprecated. The `/accounts` endpoints are released, and the old ones send `Deprecation` and `Link` headers. |
+| Next release | Responses also send `Sunset: Wed, 30 Jun 2027`. Use the deprecation log entries to find the clients that still call the old endpoints, and help each one move to the routes in the table below. |
+| 1 June 2027 | Last check of the logs. If a client still can't move, push the date back (change `Deprecation:Sunset` and this section) rather than break it. |
+| After 30 June 2027 | The old endpoints may be removed in a release, with a note in its release notes. |
 
 | Method | Route                     | Query parameters               | Replaced by | Description |
 |--------|---------------------------|--------------------------------|-------------|-------------|
