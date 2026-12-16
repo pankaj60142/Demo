@@ -56,7 +56,7 @@ namespace Demo.Tests
             Assert.Equal("@1797033600", Assert.Single(response.Headers.GetValues("Deprecation"))); // 2026-12-12 UTC
             Assert.Contains($"<{successor}>; rel=\"successor-version\"", Links(response));
             Assert.Contains($"<{Deprecation.DocumentationUrl}>; rel=\"deprecation\"; type=\"text/html\"", Links(response));
-            Assert.False(response.Headers.Contains("Sunset"));
+            Assert.Equal("Wed, 30 Jun 2027 00:00:00 GMT", Assert.Single(response.Headers.GetValues("Sunset"))); // from appsettings.json
         }
 
         [Fact]
@@ -97,6 +97,17 @@ namespace Demo.Tests
             var response = await factory.CreateClient().GetAsync("/Account/GetAllAccounts", Ct);
 
             Assert.Equal("Wed, 30 Jun 2027 00:00:00 GMT", Assert.Single(response.Headers.GetValues("Sunset")));
+        }
+
+        [Fact]
+        public async Task Sunset_ThatIsCleared_IsLeftOut()
+        {
+            using var factory = CreateFactory(sunset: "");
+
+            var response = await factory.CreateClient().GetAsync("/Account/GetAllAccounts", Ct);
+
+            Assert.True(response.Headers.Contains("Deprecation"));
+            Assert.False(response.Headers.Contains("Sunset"));
         }
 
         [Fact]
