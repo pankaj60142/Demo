@@ -2,7 +2,7 @@
 	"info": {
 		"_postman_id": "c261ce0e-53ee-54f8-8f08-c713941d62af",
 		"name": "Demo",
-		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs, and `apiKey` to a key the API accepts. The default, `local-dev-api-key`, is what Docker Compose and `dotnet run` (Development) accept. Every request sends it in the `X-Api-Key` header; only creating, renaming and deleting need it.\n\n`baseUrl`:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). Each Update folder changes TST001's name and then sets it back, so the collection can be run again.",
+		"description": "Requests for the Demo Accounts API, with tests for each status code.\n\nSet the `baseUrl` collection variable to where the API runs, and `apiKey` to a key the API accepts. The default, `local-dev-api-key`, is what Docker Compose and `dotnet run` (Development) accept. Every request sends it in the `X-Api-Key` header; only creating, renaming and deleting need it.\n\n`baseUrl`:\n- Docker / Docker Compose: `http://localhost:8080` (default)\n- `dotnet run`: `https://localhost:5001`\n- Visual Studio (IIS Express): `https://localhost:44338`\n\nThe API must start from the sample data (Happy, Lucky, Good). Each Update folder changes TST001's name and then sets it back, and the accounts the collection creates (TST900, TST901) are deleted again, so the collection can be run again.",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	},
 	"variable": [
@@ -18,6 +18,11 @@
 		},
 		{
 			"key": "newAccountId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "byIdAccountId",
 			"value": "",
 			"type": "string"
 		},
@@ -1243,6 +1248,440 @@
 									"path": [
 										"accounts",
 										"{{newAccountId}}"
+									]
+								}
+							}
+						}
+					]
+				},
+				{
+					"name": "Update and delete by ID",
+					"item": [
+						{
+							"name": "Create an account to change",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+											"const account = pm.response.json();",
+											"// Used by the requests below in this folder. IDs are never reused, so it changes on every run.",
+											"pm.collectionVariables.set(\"byIdAccountId\", account.accountID);",
+											"pm.collectionVariables.set(\"etag\", pm.response.headers.get(\"ETag\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Steady\",\n  \"snam\": \"TST901\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename by ID",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+											"const account = pm.response.json();",
+											"pm.test(\"Changes only the name\", () => {",
+											"    pm.expect(account.accountID).to.eql(Number(pm.collectionVariables.get(\"byIdAccountId\")));",
+											"    pm.expect(account.accountName).to.eql(\"Steadier\");",
+											"    pm.expect(account.snam).to.eql(\"TST901\");",
+											"});",
+											"pm.test(\"Sends a new ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.not.eql(pm.collectionVariables.get(\"etag\")));",
+											"pm.collectionVariables.set(\"newEtag\", pm.response.headers.get(\"ETag\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"  Steadier  \"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename by ID - old ETag after the change (412)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 412\", () => pm.response.to.have.status(412));",
+											"pm.test(\"Sends the current ETag\", () => pm.expect(pm.response.headers.get(\"ETag\")).to.eql(pm.collectionVariables.get(\"newEtag\")));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									},
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Stale\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Delete by ID - old ETag after the change (412)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 412\", () => pm.response.to.have.status(412));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [
+									{
+										"key": "If-Match",
+										"value": "{{etag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								}
+							}
+						},
+						{
+							"name": "Rename by ID - empty name (400)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+											"pm.test(\"Says what is wrong\", () => pm.expect(pm.response.json().errors.accountName[0]).to.eql(\"accountName is required.\"));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"   \"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename by ID - unknown ID (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/999999",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"999999"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Nobody\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								}
+							}
+						},
+						{
+							"name": "Rename by ID - no API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "PATCH",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								},
+								"body": {
+									"mode": "raw",
+									"raw": "{\n  \"accountName\": \"Nobody\"\n}",
+									"options": {
+										"raw": {
+											"language": "json"
+										}
+									}
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						},
+						{
+							"name": "Delete by ID - no API key (401)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								},
+								"auth": {
+									"type": "noauth"
+								}
+							}
+						},
+						{
+							"name": "Delete by ID",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [
+									{
+										"key": "If-Match",
+										"value": "{{newEtag}}"
+									}
+								],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								}
+							}
+						},
+						{
+							"name": "Delete by ID - already gone (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "DELETE",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
+									]
+								}
+							}
+						},
+						{
+							"name": "Get the deleted account (404)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"type": "text/javascript",
+										"exec": [
+											"pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+										]
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{baseUrl}}/accounts/{{byIdAccountId}}",
+									"host": [
+										"{{baseUrl}}"
+									],
+									"path": [
+										"accounts",
+										"{{byIdAccountId}}"
 									]
 								}
 							}

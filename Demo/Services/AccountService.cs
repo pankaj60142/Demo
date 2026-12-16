@@ -27,10 +27,25 @@ namespace Demo.Services
 
         // Changes only AccountName for the account with this Snam. Expects inputs already
         // checked with AccountInput. Used by both the old and the new endpoints.
-        public async Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy,
-            Func<Account, bool> precondition = null)
+        public Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy,
+            Func<Account, bool> precondition = null) =>
+            Rename(() => _accountRepository.GetAccountBySnam(snam),
+                   (account, expectedName) => _accountRepository.UpdateAccountNameBySnam(newAccountName, account.Snam, changedBy, expectedName),
+                   newAccountName, precondition);
+
+        // Changes only AccountName for the account with this AccountID. Expects the name already checked with AccountInput.
+        public Task<UpdateAccountNameResult> UpdateAccountNameById(int accountId, string newAccountName, string changedBy,
+            Func<Account, bool> precondition = null) =>
+            Rename(() => _accountRepository.GetAccountById(accountId),
+                   (account, expectedName) => _accountRepository.UpdateAccountNameById(newAccountName, account.AccountID, changedBy, expectedName),
+                   newAccountName, precondition);
+
+        // read: the account as it is now (null if there's none). rename: renames it, only if its name is
+        // still expectedName when that's given, and returns how many accounts were renamed.
+        private static async Task<UpdateAccountNameResult> Rename(Func<ValueTask<Account>> read, Func<Account, string, Task<int>> rename,
+            string newAccountName, Func<Account, bool> precondition)
         {
-            var account = await _accountRepository.GetAccountBySnam(snam);
+            var account = await read();
             if (account is null)
             {
                 return new UpdateAccountNameResult(UpdateOutcome.NotFound, null);
@@ -47,10 +62,10 @@ namespace Demo.Services
 
             // With a precondition, the database renames the account only if its name is still the one checked above.
             var expectedName = precondition is null ? null : account.AccountName;
-            if (await _accountRepository.UpdateAccountNameBySnam(newAccountName, account.Snam, changedBy, expectedName) == 0)
+            if (await rename(account, expectedName) == 0)
             {
                 // Changed or deleted since it was read.
-                var now = await _accountRepository.GetAccountBySnam(snam);
+                var now = await read();
                 return now is null
                     ? new UpdateAccountNameResult(UpdateOutcome.NotFound, null)
                     : new UpdateAccountNameResult(UpdateOutcome.PreconditionFailed, now);
@@ -73,16 +88,27 @@ namespace Demo.Services
             return await _accountRepository.CreateAccount(accountName, snam, changedBy);
         }
 
-        public async Task<DeleteAccountResult> DeleteAccountBySnam(string snam, string changedBy, Func<Account, bool> precondition = null)
+        public Task<DeleteAccountResult> DeleteAccountBySnam(string snam, string changedBy, Func<Account, bool> precondition = null) =>
+            Delete(() => _accountRepository.GetAccountBySnam(snam),
+                   expectedName => _accountRepository.DeleteAccountBySnam(snam, changedBy, expectedName),
+                   precondition);
+
+        public Task<DeleteAccountResult> DeleteAccountById(int accountId, string changedBy, Func<Account, bool> precondition = null) =>
+            Delete(() => _accountRepository.GetAccountById(accountId),
+                   expectedName => _accountRepository.DeleteAccountById(accountId, changedBy, expectedName),
+                   precondition);
+
+        // read: the account as it is now (null if there's none). delete: deletes it, only if its name is
+        // still expectedName when that's given, and returns how many accounts were deleted.
+        private static async Task<DeleteAccountResult> Delete(Func<ValueTask<Account>> read, Func<string, Task<int>> delete,
+            Func<Account, bool> precondition)
         {
             if (precondition is null)
             {
-                return new DeleteAccountResult(await _accountRepository.DeleteAccountBySnam(snam, changedBy) > 0
-                    ? DeleteOutcome.Deleted
-                    : DeleteOutcome.NotFound);
+                return new DeleteAccountResult(await delete(null) > 0 ? DeleteOutcome.Deleted : DeleteOutcome.NotFound);
             }
 
-            var account = await _accountRepository.GetAccountBySnam(snam);
+            var account = await read();
             if (account is null)
             {
                 return new DeleteAccountResult(DeleteOutcome.NotFound);
@@ -92,9 +118,9 @@ namespace Demo.Services
                 return new DeleteAccountResult(DeleteOutcome.PreconditionFailed, account);
             }
             // The database deletes the account only if its name is still the one checked above.
-            if (await _accountRepository.DeleteAccountBySnam(account.Snam, changedBy, account.AccountName) == 0)
+            if (await delete(account.AccountName) == 0)
             {
-                var now = await _accountRepository.GetAccountBySnam(snam);
+                var now = await read();
                 return now is null
                     ? new DeleteAccountResult(DeleteOutcome.NotFound)
                     : new DeleteAccountResult(DeleteOutcome.PreconditionFailed, now);

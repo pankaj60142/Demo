@@ -159,6 +159,41 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task NewApi_UpdatesAndDeletesById()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var client = factory.CreateClientWithApiKey();
+
+            var read = await client.GetAsync("/accounts/2", Ct);
+            var etag = read.Headers.ETag.ToString();
+
+            var updated = await client.PatchAsJsonAsync("/accounts/2", new { accountName = " Luckier " }, Ct);
+            Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+            Assert.Equal((2, "Luckier", "TST002"), await updated.Content.ReadFromJsonAsync<Account>(Ct) is var a ? (a.AccountID, a.AccountName, a.Snam) : default);
+            Assert.Equal("Happy,Luckier,Good", SqlServerDatabase.Scalar<string>("SELECT STRING_AGG(AccountName, ',') WITHIN GROUP (ORDER BY AccountID) FROM ACCOUNTS"));
+            Assert.Equal(HttpStatusCode.NotFound, (await client.PatchAsJsonAsync("/accounts/99", new { accountName = "x" }, Ct)).StatusCode);
+
+            // The ETag read before the rename no longer matches, for either change.
+            using var staleRename = new HttpRequestMessage(HttpMethod.Patch, "/accounts/2") { Content = JsonContent.Create(new { accountName = "Stale" }) };
+            staleRename.Headers.TryAddWithoutValidation("If-Match", etag);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(staleRename, Ct)).StatusCode);
+            using var staleDelete = new HttpRequestMessage(HttpMethod.Delete, "/accounts/2");
+            staleDelete.Headers.TryAddWithoutValidation("If-Match", etag);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await client.SendAsync(staleDelete, Ct)).StatusCode);
+
+            using var delete = new HttpRequestMessage(HttpMethod.Delete, "/accounts/2");
+            delete.Headers.TryAddWithoutValidation("If-Match", updated.Headers.ETag.ToString());
+            Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(delete, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync("/accounts/2", Ct)).StatusCode);
+            Assert.Equal("TST001,TST003", SqlServerDatabase.Scalar<string>("SELECT STRING_AGG(Snam, ',') WITHIN GROUP (ORDER BY AccountID) FROM ACCOUNTS"));
+
+            // Both changes are in the audit trail, with the account's Snam.
+            Assert.Equal("Deleted:TST002:Luckier:,Renamed:TST002:Lucky:Luckier", SqlServerDatabase.Scalar<string>(
+                "SELECT STRING_AGG(CONCAT([Action], ':', Snam, ':', OldAccountName, ':', NewAccountName), ',') WITHIN GROUP (ORDER BY Id DESC) FROM AccountChanges WHERE AccountID = 2"));
+        }
+
+        [Fact]
         public void Script_MakesSnamUnique_IgnoringCase()
         {
             RequireSqlServer();
@@ -244,6 +279,15 @@ namespace Demo.Tests
             Assert.Equal(1, await repository.UpdateAccountNameBySnam("Joyful", "tst001", "tester", expectedAccountName: "Happy"));
             Assert.Equal(1, await repository.DeleteAccountBySnam("TST001", "tester", expectedAccountName: "Joyful"));
             Assert.Equal(2, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
+
+            // The same by AccountID.
+            Assert.Equal(0, await repository.UpdateAccountNameById("Luckier", 2, "tester", expectedAccountName: "lucky"));
+            Assert.Equal(0, await repository.UpdateAccountNameById("Luckier", 2, "tester", expectedAccountName: "Lucky "));
+            Assert.Equal(0, await repository.DeleteAccountById(2, "tester", expectedAccountName: "LUCKY"));
+            Assert.Equal(1, await repository.UpdateAccountNameById("Luckier", 2, "tester", expectedAccountName: "Lucky"));
+            Assert.Equal(1, await repository.DeleteAccountById(2, "tester", expectedAccountName: "Luckier"));
+            Assert.Equal(0, await repository.DeleteAccountById(2, "tester"));
+            Assert.Equal(4, SqlServerDatabase.Scalar<int>("SELECT COUNT(*) FROM AccountChanges"));
         }
 
         [Fact]

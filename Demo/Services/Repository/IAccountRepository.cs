@@ -24,6 +24,7 @@ namespace Demo.Services.Repository
 
         // Returns the number of accounts renamed.
         Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null);
+        Task<int> UpdateAccountNameById(string newAccountName, int accountId, string changedBy, string expectedAccountName = null);
 
         // Adds an account and returns it with its new AccountID.
         // Throws DuplicateSnamException if another account already has this Snam.
@@ -31,6 +32,9 @@ namespace Demo.Services.Repository
 
         // Returns the number of accounts deleted (0 if none has this Snam).
         Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null);
+
+        // Returns the number of accounts deleted (0 if none has this AccountID).
+        Task<int> DeleteAccountById(int accountId, string changedBy, string expectedAccountName = null);
 
         // The audit trail, newest first: every account's changes, or only those for this Snam.
         Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit);

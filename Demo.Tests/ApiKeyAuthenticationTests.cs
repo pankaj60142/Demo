@@ -160,6 +160,8 @@ namespace Demo.Tests
             { "POST", "/accounts" },
             { "PATCH", "/accounts/by-snam/TST001" },
             { "DELETE", "/accounts/by-snam/TST001" },
+            { "PATCH", "/accounts/1" },
+            { "DELETE", "/accounts/1" },
             { "PUT", "/Account/UpdateAccount?newAccountName=Joyful&snam=TST001" },
             { "GET", "/accounts/changes" },
         };

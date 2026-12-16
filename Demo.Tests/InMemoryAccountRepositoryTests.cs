@@ -130,5 +130,20 @@ namespace Demo.Tests
             Assert.Equal(new[] { "C", "A" }, (await _repository.GetAccountChanges("tst001", 10)).Select(c => c.NewAccountName));
             Assert.Equal(new[] { "C" }, (await _repository.GetAccountChanges(null, 1)).Select(c => c.NewAccountName));
         }
+
+        [Fact]
+        public async Task ById_RenamesAndDeletesOnlyThatAccount_WhenTheNameStillMatches()
+        {
+            Assert.Equal(0, await _repository.UpdateAccountNameById("Luckier", 99, "app"));
+            Assert.Equal(0, await _repository.UpdateAccountNameById("Luckier", 2, "app", expectedAccountName: "lucky"));
+            Assert.Equal(1, await _repository.UpdateAccountNameById("Luckier", 2, "app", expectedAccountName: "Lucky"));
+            Assert.Equal(0, await _repository.DeleteAccountById(2, "app", expectedAccountName: "Lucky"));
+            Assert.Equal(1, await _repository.DeleteAccountById(2, "app"));
+            Assert.Equal(0, await _repository.DeleteAccountById(2, "app"));
+
+            Assert.Equal(new[] { "Happy", "Good" }, (await _repository.GetAllAccounts()).Select(a => a.AccountName));
+            Assert.Equal(new[] { (AccountChange.Deleted, "TST002", "Luckier"), (AccountChange.Renamed, "TST002", "Lucky") },
+                (await _repository.GetAccountChanges(null, 10)).Select(c => (c.Action, c.Snam, c.OldAccountName)));
+        }
     }
 }

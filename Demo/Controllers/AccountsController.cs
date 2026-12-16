@@ -96,7 +96,7 @@ namespace Demo.Controllers
         }
 
         /// <summary>Gets one account by its AccountID.</summary>
-        /// <remarks>The ETag header identifies this version of the account. Send it back in If-None-Match to get 304 if it hasn't changed.</remarks>
+        /// <remarks>The ETag header identifies this version of the account. Send it back in If-None-Match to get 304 if it hasn't changed, or in If-Match when changing or deleting the account.</remarks>
         [HttpGet("{id:int}")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status304NotModified)]
@@ -164,14 +164,43 @@ namespace Demo.Controllers
                 return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
             }
 
-            return Run<Account>("Update account name", async () =>
+            return Renamed("Update account name", () => _accountService.UpdateAccountName(snam, name, ChangedBy, precondition));
+        }
+
+        /// <summary>Changes the AccountName of the account with this AccountID. Nothing else is changed.</summary>
+        /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.
+        /// To make sure nobody else changed the account since you read it, send its ETag in If-Match: if the account has changed, nothing is saved and the answer is 412.</remarks>
+        [HttpPatch("{id:int}")]
+        [Authorize]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+        [Consumes("application/json")]
+        [ProducesResponseType<Account>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+        public Task<ActionResult<Account>> UpdateNameById(int id, [FromBody] UpdateAccountNameRequest request)
+        {
+            var name = AccountInput.Clean(request?.AccountName);
+            var badName = Invalid("accountName", AccountInput.CheckAccountName(name, "accountName"));
+            var badIfMatch = !TryGetIfMatch(out var precondition);
+            if (badName || badIfMatch)
             {
-                var result = await _accountService.UpdateAccountName(snam, name, ChangedBy, precondition);
+                return Task.FromResult<ActionResult<Account>>(ValidationProblem(ModelState));
+            }
+
+            return Renamed("Update account name by ID", () => _accountService.UpdateAccountNameById(id, name, ChangedBy, precondition));
+        }
+
+        // 200 with the account and its ETag, 404, or 412.
+        private Task<ActionResult<Account>> Renamed(string action, Func<Task<UpdateAccountNameResult>> rename) =>
+            Run<Account>(action, async () =>
+            {
+                var result = await rename();
                 return result.Outcome == UpdateOutcome.PreconditionFailed
                     ? PreconditionFailed(result.Account)
                     : WithETag(result.Account);
             });
-        }
 
         /// <summary>Adds an account.</summary>
         /// <remarks>Returns the new account, with the AccountID the database gave it, and its URL in the Location header.</remarks>
@@ -228,9 +257,33 @@ namespace Demo.Controllers
             {
                 return Task.FromResult<ActionResult>(ValidationProblem(ModelState));
             }
-            return Run("Delete account", async () =>
+            return Deleted("Delete account", () => _accountService.DeleteAccountBySnam(snam, ChangedBy, precondition));
+        }
+
+        /// <summary>Deletes the account with this AccountID.</summary>
+        /// <remarks>To delete it only if nobody changed it since you read it, send its ETag in If-Match: if it has changed, nothing is deleted and the answer is 412.</remarks>
+        [HttpDelete("{id:int}")]
+        [Authorize]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status412PreconditionFailed)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
+        public Task<ActionResult> DeleteById(int id)
+        {
+            if (!TryGetIfMatch(out var precondition))
             {
-                var result = await _accountService.DeleteAccountBySnam(snam, ChangedBy, precondition);
+                return Task.FromResult<ActionResult>(ValidationProblem(ModelState));
+            }
+            return Deleted("Delete account by ID", () => _accountService.DeleteAccountById(id, ChangedBy, precondition));
+        }
+
+        // 204, 404, or 412.
+        private Task<ActionResult> Deleted(string action, Func<Task<DeleteAccountResult>> delete) =>
+            Run(action, async () =>
+            {
+                var result = await delete();
                 return result.Outcome switch
                 {
                     DeleteOutcome.Deleted => NoContent(),
@@ -238,7 +291,6 @@ namespace Demo.Controllers
                     _ => NotFound(),
                 };
             });
-        }
 
         public const int DefaultChangesLimit = 50;
         public const int MaxChangesLimit = 500;
