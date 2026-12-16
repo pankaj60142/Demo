@@ -103,7 +103,14 @@ app.UseRateLimiter(); // after authentication, to count by key name; before auth
 app.UseAuthorization();
 
 var apiKeys = ApiKeyAuthenticationHandler.ConfiguredKeys(app.Configuration);
-if (!apiKeys.Any(k => k.IsValid))
+foreach (var key in apiKeys.Where(k => k.IsDevelopmentKey && !app.Environment.IsDevelopment()))
+{
+    app.Logger.LogError(
+        "API key {Name} is the development key \"{DevelopmentKey}\", which is published in the repository, " +
+        "so it is refused outside Development. Configure a key of your own instead.",
+        key.Name, ApiKeyAuthenticationHandler.DevelopmentKey);
+}
+if (!ApiKeyAuthenticationHandler.AcceptedKeys(app.Configuration, app.Environment).Any(k => k.IsValid))
 {
     app.Logger.LogWarning(
         "No API keys are configured ({Setting}), so accounts can't be created, renamed or deleted. " +
@@ -118,7 +125,7 @@ foreach (var key in apiKeys.Where(k => !k.IsValid))
 }
 if (!app.Environment.IsDevelopment())
 {
-    foreach (var key in apiKeys.Where(k => k.IsValid && !k.IsHashed))
+    foreach (var key in apiKeys.Where(k => k.IsValid && !k.IsHashed && !k.IsDevelopmentKey))
     {
         app.Logger.LogInformation(
             "API key {Name} is stored as the key itself. Consider storing its SHA-256 hash instead (\"{Prefix}...\", see the README).",

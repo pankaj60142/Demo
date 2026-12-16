@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System;
@@ -24,20 +25,28 @@ namespace Demo
     //
     // A key can be stored as its SHA-256 hash instead, so the configuration doesn't hold a working key:
     //   "ApiKeys": { "billing-app": "sha256:<64 hex digits>" }
+    //
+    // The development key (DevelopmentKey) is published in the repository, so it only works in the
+    // Development environment: anywhere else it is refused, however it is configured.
     public class ApiKeyAuthenticationHandler : AuthenticationHandler<AuthenticationSchemeOptions>
     {
         public const string SchemeName = "ApiKey";
         public const string HeaderName = "X-Api-Key";
         public const string KeysSetting = "Authentication:ApiKeys";
 
+        // The key in appsettings.Development.json, compose.yaml and the README's examples.
+        public const string DevelopmentKey = "local-dev-api-key";
+
         private readonly IConfiguration _configuration;
+        private readonly IHostEnvironment _environment;
 
         public ApiKeyAuthenticationHandler(
             IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
-            IConfiguration configuration)
+            IConfiguration configuration, IHostEnvironment environment)
             : base(options, logger, encoder)
         {
             _configuration = configuration;
+            _environment = environment;
         }
 
         public const string HashPrefix = "sha256:";
@@ -47,7 +56,17 @@ namespace Demo
         public record ConfiguredKey(string Name, byte[] Hash, bool IsHashed)
         {
             public bool IsValid => Hash is not null;
+
+            // The published development key, written as itself or as its hash.
+            public bool IsDevelopmentKey => IsValid && CryptographicOperations.FixedTimeEquals(Hash, DevelopmentKeyHash);
         }
+
+        private static readonly byte[] DevelopmentKeyHash = Sha256(DevelopmentKey);
+
+        // The configured keys that this environment accepts: all of them in Development,
+        // and all but the development key anywhere else.
+        public static ConfiguredKey[] AcceptedKeys(IConfiguration configuration, IHostEnvironment environment) =>
+            ConfiguredKeys(configuration).Where(k => !k.IsDevelopmentKey || environment.IsDevelopment()).ToArray();
 
         // The keys are read on every request, so a key added to or removed from the
         // configuration (for example appsettings.json) takes effect without a restart.
@@ -85,7 +104,7 @@ namespace Demo
 
             var sentHash = Sha256(values.ToString());
             // Checks every key (not stopping at a match), so the time taken doesn't reveal which one matched.
-            var match = ConfiguredKeys(_configuration).Where(k => SameHash(sentHash, k.Hash)).ToList().FirstOrDefault();
+            var match = AcceptedKeys(_configuration, _environment).Where(k => SameHash(sentHash, k.Hash)).ToList().FirstOrDefault();
             if (match is null)
             {
                 Logger.LogWarning("Rejected a request to {Path} with an unknown API key.", Request.Path);
