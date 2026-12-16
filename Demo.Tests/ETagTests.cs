@@ -233,6 +233,71 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await Send(HttpMethod.Delete, "/accounts/by-snam/NOPE", "*")).StatusCode);
         }
 
+        // ---- If-Match on PATCH and DELETE /accounts/{id} ----
+
+        [Fact]
+        public async Task ById_IfMatchCurrent_RenamesWithTheETagFromGetById()
+        {
+            var etag = (await _client.GetAsync("/accounts/1", Ct)).Headers.ETag.ToString();
+
+            var response = await Send(HttpMethod.Patch, "/accounts/1", etag, body: new { accountName = "Joyful" });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.NotEqual(etag, response.Headers.ETag.ToString());
+            Assert.Equal("Joyful", _repository.Accounts[0].AccountName);
+        }
+
+        [Fact]
+        public async Task ById_IfMatchStale_Gives412AndChangesNothing()
+        {
+            var stale = await ETagOf("TST001");
+            await Rename("TST001", "Changed", ifMatch: null);
+            var current = await ETagOf("TST001");
+
+            var rename = await Send(HttpMethod.Patch, "/accounts/1", stale, body: new { accountName = "Joyful" });
+            var delete = await Send(HttpMethod.Delete, "/accounts/1", stale);
+
+            Assert.Equal(HttpStatusCode.PreconditionFailed, rename.StatusCode);
+            Assert.Equal(current, rename.Headers.ETag.ToString());
+            Assert.Equal(HttpStatusCode.PreconditionFailed, delete.StatusCode);
+            Assert.Equal(current, delete.Headers.ETag.ToString());
+            Assert.Equal("Changed", _repository.Accounts[0].AccountName);
+            Assert.Single(_repository.Changes);
+        }
+
+        [Fact]
+        public async Task ById_DeleteIfMatchCurrent_Deletes()
+        {
+            var response = await Send(HttpMethod.Delete, "/accounts/2", await ETagOf("TST002"));
+
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.DoesNotContain(_repository.Accounts, a => a.AccountID == 2);
+        }
+
+        [Theory]
+        [InlineData("PATCH")]
+        [InlineData("DELETE")]
+        public async Task ById_IfMatchMalformed_Is400AndChangesNothing(string method)
+        {
+            var response = await Send(new HttpMethod(method), "/accounts/1", "not-an-etag",
+                body: method == "PATCH" ? new { accountName = "Joyful" } : null);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+            Assert.Empty(_repository.Changes);
+        }
+
+        [Theory]
+        [InlineData("PATCH")]
+        [InlineData("DELETE")]
+        public async Task ById_IfMatchUnknownAccount_Is404(string method)
+        {
+            var response = await Send(new HttpMethod(method), "/accounts/99", "*",
+                body: method == "PATCH" ? new { accountName = "Joyful" } : null);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        }
+
         // ---- A change between the check and the save ----
 
         [Fact]
@@ -264,14 +329,45 @@ namespace Demo.Tests
             Assert.Equal(3, fake.Accounts.Count);
         }
 
-        // The first GetAccountBySnam returns the account as it was, then someone renames it.
+        [Fact]
+        public async Task Service_ById_ChangeBetweenCheckAndSave_IsNotOverwritten()
+        {
+            var fake = new FakeAccountRepository();
+            var service = new AccountService(new RenamedAfterReadRepository(fake, "Changed in between"));
+            var etag = AccountETag.For(new Account { AccountID = 1, AccountName = "Happy", Snam = "TST001" });
+
+            var result = await service.UpdateAccountNameById(1, "Joyful", "tester", account => AccountETag.MatchesAny(new[] { etag }, account));
+
+            Assert.Equal(UpdateOutcome.PreconditionFailed, result.Outcome);
+            Assert.Equal("Changed in between", result.Account.AccountName);
+            Assert.Equal("Changed in between", fake.Accounts[0].AccountName);
+            Assert.Empty(fake.Changes);
+        }
+
+        [Fact]
+        public async Task Service_ById_DeleteAfterAChangeInBetween_IsRefused()
+        {
+            var fake = new FakeAccountRepository();
+            var service = new AccountService(new RenamedAfterReadRepository(fake, "Changed in between"));
+            var etag = AccountETag.For(new Account { AccountID = 1, AccountName = "Happy", Snam = "TST001" });
+
+            var result = await service.DeleteAccountById(1, "tester", account => AccountETag.MatchesAny(new[] { etag }, account));
+
+            Assert.Equal(DeleteOutcome.PreconditionFailed, result.Outcome);
+            Assert.Equal(3, fake.Accounts.Count);
+        }
+
+        // The first read (by Snam or by ID) returns the account as it was, then someone renames it.
         private sealed class RenamedAfterReadRepository(FakeAccountRepository inner, string newName) : IAccountRepository
         {
             private bool _renamed;
 
-            public async ValueTask<Account> GetAccountBySnam(string snam)
+            public async ValueTask<Account> GetAccountBySnam(string snam) => RenameAfterFirstRead(await inner.GetAccountBySnam(snam));
+
+            public async ValueTask<Account> GetAccountById(int accountId) => RenameAfterFirstRead(await inner.GetAccountById(accountId));
+
+            private Account RenameAfterFirstRead(Account account)
             {
-                var account = await inner.GetAccountBySnam(snam);
                 if (account is null || _renamed) return account;
                 _renamed = true;
                 var asRead = new Account { AccountID = account.AccountID, AccountName = account.AccountName, Snam = account.Snam };
@@ -282,12 +378,15 @@ namespace Demo.Tests
             public Task<IEnumerable<Account>> GetAllAccounts() => inner.GetAllAccounts();
             public Task<AccountPage> FindAccounts(string search, int skip, int take) => inner.FindAccounts(search, skip, take);
             public ValueTask<Account> GetAccount(string searchInput) => inner.GetAccount(searchInput);
-            public ValueTask<Account> GetAccountById(int accountId) => inner.GetAccountById(accountId);
             public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null) =>
                 inner.UpdateAccountNameBySnam(newAccountName, snam, changedBy, expectedAccountName);
             public Task<Account> CreateAccount(string accountName, string snam, string changedBy) => inner.CreateAccount(accountName, snam, changedBy);
             public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null) =>
                 inner.DeleteAccountBySnam(snam, changedBy, expectedAccountName);
+            public Task<int> UpdateAccountNameById(string newAccountName, int accountId, string changedBy, string expectedAccountName = null) =>
+                inner.UpdateAccountNameById(newAccountName, accountId, changedBy, expectedAccountName);
+            public Task<int> DeleteAccountById(int accountId, string changedBy, string expectedAccountName = null) =>
+                inner.DeleteAccountById(accountId, changedBy, expectedAccountName);
             public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit) => inner.GetAccountChanges(snam, limit);
         }
     }

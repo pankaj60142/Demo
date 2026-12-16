@@ -61,6 +61,8 @@ namespace Demo.Tests
             Assert.Equal(new[] { "204", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
             Assert.Equal(new[] { "200", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "patch"));
             Assert.Equal(new[] { "200", "304", "400", "404", "500" }, Responses("/accounts/by-snam/{snam}", "get"));
+            Assert.Equal(new[] { "204", "400", "401", "404", "412", "500" }, Responses("/accounts/{id}", "delete"));
+            Assert.Equal(new[] { "200", "400", "401", "404", "412", "500" }, Responses("/accounts/{id}", "patch"));
 
             // The API key scheme, and which operations need it.
             var scheme = doc.RootElement.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");
@@ -80,7 +82,8 @@ namespace Demo.Tests
             }
             Assert.Equal(new[]
             {
-                "DELETE /accounts/by-snam/{snam}", "GET /accounts/changes", "PATCH /accounts/by-snam/{snam}", "POST /accounts", "PUT /Account/UpdateAccount",
+                "DELETE /accounts/by-snam/{snam}", "DELETE /accounts/{id}", "GET /accounts/changes",
+                "PATCH /accounts/by-snam/{snam}", "PATCH /accounts/{id}", "POST /accounts", "PUT /Account/UpdateAccount",
             }, needsKey.OrderBy(x => x, System.StringComparer.Ordinal));
         }
 

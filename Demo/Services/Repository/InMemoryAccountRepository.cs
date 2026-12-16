@@ -73,11 +73,17 @@ namespace Demo.Services.Repository
             }
         }
 
-        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null) =>
+            Rename(a => IgnoreCase.Equals(a.Snam, snam), newAccountName, changedBy, expectedAccountName);
+
+        public Task<int> UpdateAccountNameById(string newAccountName, int accountId, string changedBy, string expectedAccountName = null) =>
+            Rename(a => a.AccountID == accountId, newAccountName, changedBy, expectedAccountName);
+
+        private Task<int> Rename(Func<Account, bool> which, string newAccountName, string changedBy, string expectedAccountName)
         {
             lock (_lock)
             {
-                var renamed = _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+                var renamed = _accounts.Where(a => which(a) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
                 foreach (var account in renamed)
                 {
                     AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
@@ -103,15 +109,23 @@ namespace Demo.Services.Repository
             }
         }
 
-        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null) =>
+            Delete(a => IgnoreCase.Equals(a.Snam, snam), changedBy, expectedAccountName);
+
+        public Task<int> DeleteAccountById(int accountId, string changedBy, string expectedAccountName = null) =>
+            Delete(a => a.AccountID == accountId, changedBy, expectedAccountName);
+
+        private Task<int> Delete(Func<Account, bool> which, string changedBy, string expectedAccountName)
         {
             lock (_lock)
             {
-                foreach (var account in _accounts.Where(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList())
+                var deleted = _accounts.Where(a => which(a) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+                foreach (var account in deleted)
                 {
                     AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
+                    _accounts.Remove(account);
                 }
-                return Task.FromResult(_accounts.RemoveAll(a => IgnoreCase.Equals(a.Snam, snam) && (expectedAccountName is null || a.AccountName == expectedAccountName)));
+                return Task.FromResult(deleted.Count);
             }
         }
 

@@ -346,7 +346,121 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         }
 
+        // ---- PATCH /accounts/{id} ----
+
+        [Fact]
+        public async Task UpdateNameById_ChangesOnlyTheNameAndReturnsTheAccount()
+        {
+            var response = await _client.PatchAsJsonAsync("/accounts/2", new { accountName = "  Luckier  " }, Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.NotNull(response.Headers.ETag);
+            var account = await response.Content.ReadFromJsonAsync<Account>(Ct);
+            Assert.Equal((2, "Luckier", "TST002"), (account.AccountID, account.AccountName, account.Snam));
+            Assert.Equal(new[] { "Happy", "Luckier", "Good" }, _repository.Accounts.Select(a => a.AccountName));
+        }
+
+        [Fact]
+        public async Task UpdateNameById_SameName_Returns200WithoutWriting()
+        {
+            var response = await _client.PatchAsJsonAsync("/accounts/1", new { accountName = "Happy" }, Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal(0, _repository.UpdateCalls);
+            Assert.Empty(_repository.Changes);
+        }
+
+        [Theory]
+        [InlineData("/accounts/99")]
+        [InlineData("/accounts/0")]
+        [InlineData("/accounts/-1")]
+        public async Task UpdateNameById_Unknown_Returns404(string url)
+        {
+            var response = await _client.PatchAsJsonAsync(url, new { accountName = "Joyful" }, Ct);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Empty(_repository.Changes);
+        }
+
+        [Fact]
+        public async Task UpdateNameById_NotANumber_Returns404()
+        {
+            // "/accounts/TST001" is no route: Snams go to /accounts/by-snam/{snam}.
+            var response = await _client.PatchAsJsonAsync("/accounts/TST001", new { accountName = "Joyful" }, Ct);
+
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("Happy", _repository.Accounts[0].AccountName);
+        }
+
+        [Theory]
+        [InlineData("", "accountName is required.")]
+        [InlineData("   ", "accountName is required.")]
+        [InlineData(null, "accountName is required.")]
+        public async Task UpdateNameById_InvalidName_Returns400WithError(string name, string error)
+        {
+            var response = await _client.PatchAsJsonAsync("/accounts/1", new { accountName = name }, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(error, (await Errors(response))["accountName"].Single());
+            Assert.Equal("Happy", _repository.Accounts[0].AccountName);
+        }
+
+        [Fact]
+        public async Task UpdateNameById_NameTooLong_Returns400()
+        {
+            var response = await _client.PatchAsJsonAsync("/accounts/1", new { accountName = new string('x', Account.AccountNameMaxLength + 1) }, Ct);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True((await Errors(response)).ContainsKey("accountName"));
+        }
+
+        // ---- DELETE /accounts/{id} ----
+
+        [Fact]
+        public async Task DeleteById_Returns204AndRemovesOnlyThatAccount()
+        {
+            var response = await _client.DeleteAsync("/accounts/2", Ct);
+
+            Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+            Assert.Equal(new[] { "TST001", "TST003" }, _repository.Accounts.Select(a => a.Snam));
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/accounts/by-snam/TST002", Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/accounts/2", Ct)).StatusCode);
+        }
+
+        [Theory]
+        [InlineData("/accounts/99")]
+        [InlineData("/accounts/0")]
+        public async Task DeleteById_Unknown_Returns404(string url)
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync(url, Ct)).StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
+        [Fact]
+        public async Task DeleteById_NotANumber_Returns404()
+        {
+            Assert.Equal(HttpStatusCode.NotFound, (await _client.DeleteAsync("/accounts/TST001", Ct)).StatusCode);
+            Assert.Equal(3, _repository.Accounts.Count);
+        }
+
         // ---- Audit trail ----
+
+        [Fact]
+        public async Task Changes_ById_AreRecordedWithTheKeyName()
+        {
+            var created = await (await _client.PostAsJsonAsync("/accounts", new { accountName = "Brave", snam = "TST004" }, Ct))
+                .Content.ReadFromJsonAsync<Account>(Ct);
+            await _client.PatchAsJsonAsync($"/accounts/{created.AccountID}", new { accountName = "Braver" }, Ct);
+            await _client.DeleteAsync($"/accounts/{created.AccountID}", Ct);
+
+            Assert.Equal(new[]
+            {
+                (AccountChange.Created, 4, "TST004", (string)null, "Brave"),
+                (AccountChange.Renamed, 4, "TST004", "Brave", "Braver"),
+                (AccountChange.Deleted, 4, "TST004", "Braver", (string)null),
+            }, _repository.Changes.Select(c => (c.Action, c.AccountID, c.Snam, c.OldAccountName, c.NewAccountName)));
+            Assert.All(_repository.Changes, c => Assert.Equal(TestApiKey.ClientName, c.ChangedBy));
+        }
 
         [Fact]
         public async Task Changes_AreRecordedWithTheKeyName()
@@ -424,6 +538,8 @@ namespace Demo.Tests
         [InlineData("PATCH", "/accounts/by-snam/TST001")]
         [InlineData("POST", "/accounts")]
         [InlineData("DELETE", "/accounts/by-snam/TST001")]
+        [InlineData("PATCH", "/accounts/1")]
+        [InlineData("DELETE", "/accounts/1")]
         [InlineData("GET", "/accounts/changes")]
         public async Task DatabaseError_Returns500(string method, string url)
         {

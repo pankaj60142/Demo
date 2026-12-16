@@ -57,11 +57,17 @@ namespace Demo.Tests
             return ValueTask.FromResult(Accounts.FirstOrDefault(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase)));
         }
 
-        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null) =>
+            Rename(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase), newAccountName, changedBy, expectedAccountName);
+
+        public Task<int> UpdateAccountNameById(string newAccountName, int accountId, string changedBy, string expectedAccountName = null) =>
+            Rename(a => a.AccountID == accountId, newAccountName, changedBy, expectedAccountName);
+
+        private Task<int> Rename(Func<Account, bool> which, string newAccountName, string changedBy, string expectedAccountName)
         {
             ThrowIfRequested();
             UpdateCalls++;
-            var renamed = Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+            var renamed = Accounts.Where(a => which(a) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
             foreach (var account in renamed)
             {
                 AddChange(changedBy, AccountChange.Renamed, account, account.AccountName, newAccountName);
@@ -83,14 +89,22 @@ namespace Demo.Tests
             return Task.FromResult(account);
         }
 
-        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null) =>
+            Delete(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase), changedBy, expectedAccountName);
+
+        public Task<int> DeleteAccountById(int accountId, string changedBy, string expectedAccountName = null) =>
+            Delete(a => a.AccountID == accountId, changedBy, expectedAccountName);
+
+        private Task<int> Delete(Func<Account, bool> which, string changedBy, string expectedAccountName)
         {
             ThrowIfRequested();
-            foreach (var account in Accounts.Where(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList())
+            var deleted = Accounts.Where(a => which(a) && (expectedAccountName is null || a.AccountName == expectedAccountName)).ToList();
+            foreach (var account in deleted)
             {
                 AddChange(changedBy, AccountChange.Deleted, account, account.AccountName, null);
+                Accounts.Remove(account);
             }
-            return Task.FromResult(Accounts.RemoveAll(a => string.Equals(a.Snam, snam, StringComparison.OrdinalIgnoreCase) && (expectedAccountName is null || a.AccountName == expectedAccountName)));
+            return Task.FromResult(deleted.Count);
         }
 
         public Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit)

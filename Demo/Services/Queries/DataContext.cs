@@ -37,6 +37,10 @@ namespace Demo.Services.Queries
         // Returns each changed row with its old and new name, for the audit trail.
         public string UpdateAccountNameBySnam => "UPDATE [dbo].[ACCOUNTS] SET [AccountName] = @NewAccountName OUTPUT INSERTED.[AccountID], INSERTED.[Snam], DELETED.[AccountName] AS [OldAccountName], INSERTED.[AccountName] AS [NewAccountName] WHERE [Snam] = @Snam" + StillNamed;
 
+        public string DeleteAccountById => "DELETE FROM [dbo].[ACCOUNTS] OUTPUT DELETED.[AccountID], DELETED.[AccountName], DELETED.[Snam] WHERE [AccountID] = @AccountID" + StillNamed;
+
+        public string UpdateAccountNameById => "UPDATE [dbo].[ACCOUNTS] SET [AccountName] = @NewAccountName OUTPUT INSERTED.[AccountID], INSERTED.[Snam], DELETED.[AccountName] AS [OldAccountName], INSERTED.[AccountName] AS [NewAccountName] WHERE [AccountID] = @AccountID" + StillNamed;
+
         public string AddAccountChange => "INSERT INTO [dbo].[AccountChanges] ([ChangedAt], [ChangedBy], [Action], [AccountID], [Snam], [OldAccountName], [NewAccountName]) VALUES (SYSUTCDATETIME(), @ChangedBy, @Action, @AccountID, @Snam, @OldAccountName, @NewAccountName)";
 
         // Newest first. @Snam null means every account.

@@ -57,12 +57,18 @@ namespace Demo.Services.Repository
                 await conn.QueryFirstOrDefaultAsync<Account>(_dataContext.GetAccountBySnam, new { Snam = snam }));
         }
 
-        public async Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> UpdateAccountNameBySnam(string newAccountName, string snam, string changedBy, string expectedAccountName = null) =>
+            Rename(_dataContext.UpdateAccountNameBySnam, new { NewAccountName = newAccountName, Snam = snam, ExpectedAccountName = expectedAccountName }, changedBy);
+
+        public Task<int> UpdateAccountNameById(string newAccountName, int accountId, string changedBy, string expectedAccountName = null) =>
+            Rename(_dataContext.UpdateAccountNameById, new { NewAccountName = newAccountName, AccountID = accountId, ExpectedAccountName = expectedAccountName }, changedBy);
+
+        // Runs an UPDATE that outputs each renamed row, and records them in the audit trail.
+        private async Task<int> Rename(string sql, object parameters, string changedBy)
         {
             return await InTransaction(async (conn, tx) =>
             {
-                var changes = (await conn.QueryAsync<AccountChange>(_dataContext.UpdateAccountNameBySnam,
-                    new { NewAccountName = newAccountName, Snam = snam, ExpectedAccountName = expectedAccountName }, tx)).ToList();
+                var changes = (await conn.QueryAsync<AccountChange>(sql, parameters, tx)).ToList();
                 await AddChanges(conn, tx, changedBy, AccountChange.Renamed, changes);
                 return changes.Count;
             });
@@ -92,12 +98,18 @@ namespace Demo.Services.Repository
             });
         }
 
-        public async Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null)
+        public Task<int> DeleteAccountBySnam(string snam, string changedBy, string expectedAccountName = null) =>
+            Delete(_dataContext.DeleteAccountBySnam, new { Snam = snam, ExpectedAccountName = expectedAccountName }, changedBy);
+
+        public Task<int> DeleteAccountById(int accountId, string changedBy, string expectedAccountName = null) =>
+            Delete(_dataContext.DeleteAccountById, new { AccountID = accountId, ExpectedAccountName = expectedAccountName }, changedBy);
+
+        // Runs a DELETE that outputs each deleted row, and records them in the audit trail.
+        private async Task<int> Delete(string sql, object parameters, string changedBy)
         {
             return await InTransaction(async (conn, tx) =>
             {
-                var deleted = (await conn.QueryAsync<Account>(_dataContext.DeleteAccountBySnam,
-                    new { Snam = snam, ExpectedAccountName = expectedAccountName }, tx)).ToList();
+                var deleted = (await conn.QueryAsync<Account>(sql, parameters, tx)).ToList();
                 await AddChanges(conn, tx, changedBy, AccountChange.Deleted,
                     deleted.Select(a => new AccountChange { AccountID = a.AccountID, Snam = a.Snam, OldAccountName = a.AccountName }));
                 return deleted.Count;

@@ -15,8 +15,10 @@ namespace Demo.Services.Services
         // precondition: when given, the change is made only if it accepts the account as it is
         // (If-Match). It's checked again by the database, so a change made in between isn't overwritten.
         Task<UpdateAccountNameResult> UpdateAccountName(string snam, string newAccountName, string changedBy, Func<Account, bool> precondition = null);
+        Task<UpdateAccountNameResult> UpdateAccountNameById(int accountId, string newAccountName, string changedBy, Func<Account, bool> precondition = null);
         Task<Account> CreateAccount(string accountName, string snam, string changedBy);
         Task<DeleteAccountResult> DeleteAccountBySnam(string snam, string changedBy, Func<Account, bool> precondition = null);
+        Task<DeleteAccountResult> DeleteAccountById(int accountId, string changedBy, Func<Account, bool> precondition = null);
         Task<IEnumerable<AccountChange>> GetAccountChanges(string snam, int limit);
     }
 
