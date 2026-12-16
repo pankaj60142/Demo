@@ -54,8 +54,11 @@ builder.Services.AddDemoRateLimiting();
 builder.Services.AddHostedService<Log4NetFlushService>();
 
 // GET /health: "Healthy" (200) or "Unhealthy" (503), including a database check.
+// The database check's result is kept for a few seconds (HealthCheck:CacheSeconds), see DatabaseHealthCache.cs.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<DatabaseHealthCache>();
 builder.Services.AddHealthChecks()
-    .AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(10));
+    .AddCheck<DatabaseHealthCheck>("database", timeout: DatabaseHealthCache.CheckTimeout);
 
 // Built-in OpenAPI document generation (served at /openapi/v1.json in Development).
 builder.Services.AddOpenApi("v1", options =>
@@ -94,6 +97,10 @@ var app = builder.Build();
 // Checked here so an unknown Database:Provider stops the app at startup, not on the first request.
 var useInMemoryDatabase = DatabaseProvider.IsInMemory(app.Configuration["Database:Provider"]);
 Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
+
+// The client's address and scheme from X-Forwarded-For/-Proto, but only from the proxies listed
+// in the ForwardedHeaders section (see ForwardedHeaders.cs). First, so everything after sees them.
+app.UseDemoForwardedHeaders(app.Configuration, app.Logger);
 
 // In Development, WebApplication shows the developer exception page automatically.
 app.UseHttpsRedirection();

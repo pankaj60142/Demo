@@ -51,8 +51,10 @@ Demo/
   Log4NetFlushService.cs             # Writes batched Log table entries on a timer and at shutdown
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
+  DatabaseHealthCache.cs             # Keeps the database check's result for a few seconds
   ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
   RateLimiting.cs                    # Requests per minute for each client
+  ForwardedHeaders.cs                # Client addresses from X-Forwarded-For, from trusted proxies only
   Deprecation.cs                     # Deprecation, Sunset and Link headers on the old endpoints
   AccountETag.cs                     # ETags for accounts
   Controllers/AccountsController.cs  # API endpoints (/accounts)
@@ -77,6 +79,9 @@ Demo.Tests/
   HealthCheckTests.cs                # Tests for GET /health
   ApiKeyAuthenticationTests.cs       # Tests for which endpoints need an API key
   RateLimitingTests.cs               # Tests for the request limits
+  ForwardedHeadersTests.cs           # Tests for trusted proxies and X-Forwarded-For
+  DatabaseHealthCacheTests.cs        # Tests for keeping and sharing the database check's result
+  DevelopmentKeyTests.cs             # Tests that the development key only works in Development
   ETagTests.cs                       # Tests for ETags, If-Match and If-None-Match
   PagingTests.cs                     # Tests for search and paging on GET /accounts
   DeprecationTests.cs                # Tests for the old endpoints' deprecation headers
@@ -266,13 +271,29 @@ Each client can make a limited number of requests per minute, so one busy or bro
 
 - **Reads** are the endpoints anyone can call. **Writes** are the ones that need an [API key](#api-keys), and the two are counted separately.
 - A client that sends a valid key is counted by the key's name, so each key has its own count. Anything else, including a request with a wrong key, is counted by IP address.
-- `/health` is never limited.
+- `/health` is never limited, so load balancers and monitors never get `429`. Its database check is kept for a few seconds instead (see [Health check](#health-check)).
 - Set a value to `0` to turn that limit off. A changed value applies without a restart (counts start again).
 - The counts are kept in memory, per running copy of the API, and start again each minute.
 
 Over the limit, the API answers `429 Too Many Requests` with a `Retry-After` header (seconds until the minute is up) and a problem-details body. The app logs a warning for each refused request.
 
-Behind a reverse proxy or load balancer, every request comes from the proxy's address, so clients without a key share one count. Raise `ReadsPerMinute`, or set it to `0` and limit at the proxy instead.
+#### Behind a reverse proxy or load balancer
+
+Every request then comes from the proxy's address, so all clients without a key would share one count. The proxy sends each client's address in the `X-Forwarded-For` header, but anyone can send that header, so the API only reads it from the proxies you list:
+
+```json
+"ForwardedHeaders": {
+  "KnownProxies": [ "10.0.0.5" ],
+  "KnownNetworks": [ "10.0.1.0/24" ]
+}
+```
+
+- `KnownProxies` are single addresses and `KnownNetworks` are networks in CIDR notation. Either is enough. As environment variables: `ForwardedHeaders__KnownProxies__0=10.0.0.5`.
+- With neither (the default), `X-Forwarded-For` is ignored and clients are counted by the address they connect from.
+- From a listed proxy, the API takes the client's address from `X-Forwarded-For`, and the scheme (`http` or `https`) from `X-Forwarded-Proto`. It follows a chain of listed proxies and stops at the first address that isn't one, so a client can't pick its own address by sending the header itself.
+- An entry that isn't an address or a network stops the app at startup with an error saying which.
+- Don't set the `ASPNETCORE_FORWARDEDHEADERS_ENABLED` environment variable: it makes ASP.NET Core believe `X-Forwarded-For` from anyone.
+- IIS passes the client's real address to the API itself, so this isn't needed for IIS alone, only for a proxy in front of it.
 
 ## Prerequisites
 
@@ -438,6 +459,8 @@ X-Api-Key: local-dev-api-key
 ### Health check
 
 `GET /health` returns `Healthy` (`200`) when the API can use its database, and `Unhealthy` (`503`) when it can't. With SQL Server, it connects and reads the `ACCOUNTS` and `AccountChanges` tables, so a missing database or table also shows as unhealthy (the app's log says which). With the in-memory database, it's always healthy. It's available in every environment, for Docker, load balancers or uptime monitors.
+
+`/health` isn't [rate limited](#rate-limits), so the result of the database check is kept for **5 seconds** and shared by every request in that time, including requests that arrive while a check is running. However many requests arrive, the database is checked at most once every 5 seconds. Change it with the `HealthCheck:CacheSeconds` setting (`0` checks on every request, but requests that arrive during a check still share it). A check that takes longer than 10 seconds counts as unhealthy.
 
 ### Examples
 
