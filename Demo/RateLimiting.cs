@@ -18,8 +18,9 @@ namespace Demo
     // can't crowd out the others or guess API keys quickly.
     //
     // Two limits, from the RateLimiting section (0 turns one off):
-    //   ReadsPerMinute   endpoints anyone can call (default 600)
-    //   WritesPerMinute  endpoints that need an API key, whether or not the key is right (default 120)
+    //   ReadsPerMinute   reading accounts (GET) with a valid API key, and anything that needs no key (default 600)
+    //   WritesPerMinute  changing accounts, and every request for accounts without a valid key, so keys
+    //                    can't be guessed any faster by trying them on reads (default 120)
     // A client is its API key's name when it sends a valid key, otherwise its IP address.
     // /health is never limited. Over the limit, the API answers 429 with Retry-After.
     public static class RateLimiting
@@ -44,7 +45,9 @@ namespace Demo
             }
 
             var metadata = context.GetEndpoint()?.Metadata;
-            var isWrite = metadata?.GetMetadata<IAuthorizeData>() is not null && metadata.GetMetadata<IAllowAnonymous>() is null;
+            var needsKey = metadata?.GetMetadata<IAuthorizeData>() is not null && metadata.GetMetadata<IAllowAnonymous>() is null;
+            var isRead = HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method);
+            var isWrite = needsKey && !(isRead && context.User.Identity?.IsAuthenticated == true);
             var (kind, defaultLimit) = isWrite ? ("Writes", DefaultWritesPerMinute) : ("Reads", DefaultReadsPerMinute);
 
             // Read on each request, so a changed setting applies to new partitions without a restart.

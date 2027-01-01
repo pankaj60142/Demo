@@ -40,13 +40,13 @@ namespace Demo.Tests
             };
         }
 
-        // One read a minute per client, so a second request from the same client gets 429.
+        // One request without a key a minute per client: it gets 401, and a second one from the same client gets 429.
         private static WebApplicationFactory<Program> CreateFactory(Dictionary<string, string> settings) =>
             new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Testing");
                 settings["Database:Provider"] = "InMemory";
-                settings["RateLimiting:ReadsPerMinute"] = "1";
+                settings["RateLimiting:WritesPerMinute"] = "1";
                 builder.ConfigureAppConfiguration(config => config.AddInMemoryCollection(settings));
                 builder.ConfigureServices(services =>
                 {
@@ -70,7 +70,7 @@ namespace Demo.Tests
             using var factory = CreateFactory(new());
             var client = factory.CreateClient();
 
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.1", "203.0.113.1"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.1", "203.0.113.1"));
             Assert.Equal(HttpStatusCode.TooManyRequests, await Read(client, "10.0.0.1", "203.0.113.2"));
         }
 
@@ -80,8 +80,8 @@ namespace Demo.Tests
             using var factory = CreateFactory(new() { ["ForwardedHeaders:KnownProxies:0"] = "10.0.0.1" });
             var client = factory.CreateClient();
 
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.1", "203.0.113.1"));
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.1", "203.0.113.2"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.1", "203.0.113.1"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.1", "203.0.113.2"));
             Assert.Equal(HttpStatusCode.TooManyRequests, await Read(client, "10.0.0.1", "203.0.113.1"));
         }
 
@@ -91,8 +91,8 @@ namespace Demo.Tests
             using var factory = CreateFactory(new() { ["ForwardedHeaders:KnownNetworks:0"] = "10.0.0.0/24" });
             var client = factory.CreateClient();
 
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.7", "203.0.113.1"));
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.8", "203.0.113.2"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.7", "203.0.113.1"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.8", "203.0.113.2"));
         }
 
         [Fact]
@@ -101,7 +101,7 @@ namespace Demo.Tests
             using var factory = CreateFactory(new() { ["ForwardedHeaders:KnownProxies:0"] = "10.0.0.1" });
             var client = factory.CreateClient();
 
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "198.51.100.9", "203.0.113.1"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "198.51.100.9", "203.0.113.1"));
             Assert.Equal(HttpStatusCode.TooManyRequests, await Read(client, "198.51.100.9", "203.0.113.2"));
         }
 
@@ -112,7 +112,7 @@ namespace Demo.Tests
             var client = factory.CreateClient();
 
             // The proxy appends the real client (203.0.113.1) to whatever the client sent.
-            Assert.Equal(HttpStatusCode.OK, await Read(client, "10.0.0.1", "192.0.2.1, 203.0.113.1"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await Read(client, "10.0.0.1", "192.0.2.1, 203.0.113.1"));
             Assert.Equal(HttpStatusCode.TooManyRequests, await Read(client, "10.0.0.1", "192.0.2.2, 203.0.113.1"));
         }
 

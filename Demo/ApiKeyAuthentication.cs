@@ -16,8 +16,8 @@ using System.Threading.Tasks;
 namespace Demo
 {
     // API key authentication: clients send one of the keys listed in Authentication:ApiKeys
-    // in the X-Api-Key header. Endpoints marked [Authorize] (the ones that change accounts,
-    // and the audit trail) need it; everything else stays open.
+    // in the X-Api-Key header. Controllers marked [Authorize] (every endpoint that reads or
+    // changes accounts) need it; /health, and in Development /scalar and /openapi, stay open.
     //
     // Keys can be named, and the name is what the audit trail records:
     //   "ApiKeys": { "billing-app": "<key>", "reports": "<key>" }
@@ -132,7 +132,7 @@ namespace Demo
             {
                 Status = StatusCodes.Status401Unauthorized,
                 Title = sentKey ? "Unknown API key." : "API key required.",
-                Detail = $"Send a valid API key in the {HeaderName} header to change accounts or read their history.",
+                Detail = $"Send a valid API key in the {HeaderName} header to read or change accounts.",
             }, options: null, contentType: "application/problem+json");
         }
 

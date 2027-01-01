@@ -169,7 +169,7 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/health
           echo
-          curl --fail --silent --show-error http://localhost:8080/accounts | tee accounts.json
+          curl --fail --silent --show-error --header "X-Api-Key: local-dev-api-key" http://localhost:8080/accounts | tee accounts.json
           echo
           grep -q '"snam":"TST003"' accounts.json
 

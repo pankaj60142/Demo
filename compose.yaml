@@ -2,7 +2,7 @@
 #
 #   docker compose up --build
 #
-# Then open http://localhost:8080/scalar (or /health, /accounts).
+# Then open http://localhost:8080/scalar (or /health). Reading accounts needs the API key below.
 # Stop with Ctrl+C; "docker compose down" removes the containers, "down -v" also deletes the database.
 #
 # The sa password below is a local-development default. Set SA_PASSWORD (for example in a
@@ -75,7 +75,7 @@ services:
       Database__Provider: SqlServer
       ConnectionStrings__DemoConnection: &connection "Server=sqlserver,1433;Database=Demo;User Id=sa;Password=${SA_PASSWORD:-Local_Dev_Passw0rd_123};TrustServerCertificate=True;"
       ConnectionStrings__log4net: *connection
-      # Key named "local-dev" for creating, renaming and deleting accounts (send it in the
+      # Key named "local-dev" for reading and changing accounts (send it in the
       # X-Api-Key header). The audit trail records changes as made by "local-dev".
       # For anything but local testing, set DEMO_API_KEY to your own secret value.
       Authentication__ApiKeys__local-dev: ${DEMO_API_KEY:-local-dev-api-key}

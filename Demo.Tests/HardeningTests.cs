@@ -81,8 +81,8 @@ namespace Demo.Tests
 
         [Theory]
         [InlineData("/accounts")]
-        [InlineData("/accounts/999")]     // 404
-        [InlineData("/accounts/changes")] // 401
+        [InlineData("/accounts/999")]
+        [InlineData("/Account/GetAllAccounts")]
         [InlineData("/health")]
         public async Task EveryResponse_HasTheSecurityHeaders(string path)
         {
@@ -101,9 +101,10 @@ namespace Demo.Tests
             using var factory = CreateFactory();
 
             var withKey = await factory.CreateClientWithApiKey().GetAsync("/accounts/changes", Ct);
-            var without = await factory.CreateClient().GetAsync("/accounts", Ct);
+            var without = await factory.CreateClient().GetAsync("/accounts/changes", Ct);
 
             Assert.True(withKey.Headers.CacheControl?.NoStore);
+            Assert.Equal(HttpStatusCode.Unauthorized, without.StatusCode);
             Assert.Null(without.Headers.CacheControl);
         }
 
@@ -125,7 +126,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory("Production", repository: _ => throw new InvalidOperationException("secret detail"));
 
-            var response = await factory.CreateClient().GetAsync("/accounts", Ct);
+            var response = await factory.CreateClientWithApiKey().GetAsync("/accounts", Ct);
 
             Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
@@ -200,9 +201,10 @@ namespace Demo.Tests
             using var factory = CreateFactory(reads: 1, writes: 2);
             var client = factory.CreateClient();
 
+            var withKey = factory.CreateClientWithApiKey();
             for (var i = 0; i < 4; i++)
             {
-                await client.GetAsync("/accounts", Ct);
+                await withKey.GetAsync("/accounts", Ct);
             }
             client.DefaultRequestHeaders.Add(ApiKeyAuthenticationHandler.HeaderName, "wrong");
             for (var i = 0; i < 4; i++)
@@ -210,7 +212,7 @@ namespace Demo.Tests
                 await client.DeleteAsync("/accounts/1", Ct);
             }
 
-            Assert.Single(_logs.Messages(typeof(RateLimiting)));
+            Assert.Equal(2, _logs.Messages(typeof(RateLimiting)).Length); // one for the key, one for the address
             Assert.Single(_logs.Messages(typeof(ApiKeyAuthenticationHandler)), m => m.Contains("unknown API key"));
             // 1 read and 2 writes were answered; the 429s aren't logged as requests.
             Assert.Equal(3, (await WaitForMessages(typeof(RequestLogging), 3)).Length);

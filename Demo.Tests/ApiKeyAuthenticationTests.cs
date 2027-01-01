@@ -1,6 +1,9 @@
 using Demo.Services.Repository;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -16,8 +19,8 @@ using Xunit;
 
 namespace Demo.Tests
 {
-    // Endpoints that change accounts need a key from Authentication:ApiKeys in X-Api-Key;
-    // the rest stay open.
+    // Endpoints that read or change accounts need a key from Authentication:ApiKeys in X-Api-Key;
+    // /health stays open.
     public class ApiKeyAuthenticationTests
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -155,7 +158,7 @@ namespace Demo.Tests
                 ApiKeyAuthenticationHandler.HashForConfiguration("abc"));
         }
 
-        public static TheoryData<string, string> WriteRequests => new()
+        public static TheoryData<string, string> AccountRequests => new()
         {
             { "POST", "/accounts" },
             { "PATCH", "/accounts/by-snam/TST001" },
@@ -164,6 +167,13 @@ namespace Demo.Tests
             { "DELETE", "/accounts/1" },
             { "PUT", "/Account/UpdateAccount?newAccountName=Joyful&snam=TST001" },
             { "GET", "/accounts/changes" },
+            { "GET", "/accounts" },
+            { "GET", "/accounts?search=Happy&page=1" },
+            { "GET", "/accounts/1" },
+            { "GET", "/accounts/by-snam/TST001" },
+            { "GET", "/accounts/search?term=Happy" },
+            { "GET", "/Account/GetAllAccounts" },
+            { "GET", "/Account/GetAccount?searchParameter=Happy" },
         };
 
         private static HttpRequestMessage Request(string method, string url, string apiKey = null)
@@ -180,6 +190,23 @@ namespace Demo.Tests
             return request;
         }
 
+        [Theory]
+        [InlineData("/accounts")]
+        [InlineData("/accounts/1")]
+        [InlineData("/accounts/by-snam/TST001")]
+        [InlineData("/accounts/search?term=Happy")]
+        [InlineData("/Account/GetAllAccounts")]
+        [InlineData("/Account/GetAccount?searchParameter=Happy")]
+        public async Task Read_WithAKey_Works(string url)
+        {
+            using var factory = CreateFactory("key-one");
+
+            var response = await factory.CreateClient().SendAsync(Request("GET", url, "key-one"), Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Contains("TST001", await response.Content.ReadAsStringAsync(Ct));
+        }
+
         private void AssertNothingChanged()
         {
             Assert.Equal(new[] { "Happy", "Lucky", "Good" }, _repository.Accounts.Select(a => a.AccountName));
@@ -187,8 +214,8 @@ namespace Demo.Tests
         }
 
         [Theory]
-        [MemberData(nameof(WriteRequests))]
-        public async Task Write_WithoutKey_Returns401AndChangesNothing(string method, string url)
+        [MemberData(nameof(AccountRequests))]
+        public async Task Request_WithoutKey_Returns401AndChangesNothing(string method, string url)
         {
             using var factory = CreateFactory("key-one");
 
@@ -203,8 +230,8 @@ namespace Demo.Tests
         }
 
         [Theory]
-        [MemberData(nameof(WriteRequests))]
-        public async Task Write_WithWrongKey_Returns401AndChangesNothing(string method, string url)
+        [MemberData(nameof(AccountRequests))]
+        public async Task Request_WithWrongKey_Returns401AndChangesNothing(string method, string url)
         {
             using var factory = CreateFactory("key-one");
 
@@ -221,7 +248,7 @@ namespace Demo.Tests
         [InlineData("key-on")]        // a prefix isn't enough
         [InlineData("key-one-extra")]
         [InlineData("")]
-        public async Task Write_WithAlmostRightKey_Returns401(string key)
+        public async Task Request_WithAlmostRightKey_Returns401(string key)
         {
             using var factory = CreateFactory("key-one");
 
@@ -234,7 +261,7 @@ namespace Demo.Tests
         [Theory]
         [InlineData("key-one")]
         [InlineData("key-two")]
-        public async Task Write_WithAnyConfiguredKey_Works(string key)
+        public async Task Request_WithAnyConfiguredKey_Works(string key)
         {
             using var factory = CreateFactory("key-one", "key-two");
 
@@ -245,10 +272,10 @@ namespace Demo.Tests
         }
 
         [Theory]
-        [MemberData(nameof(WriteRequests))]
-        public async Task Write_WhenNoKeysAreConfigured_IsRefused(string method, string url)
+        [MemberData(nameof(AccountRequests))]
+        public async Task Request_WhenNoKeysAreConfigured_IsRefused(string method, string url)
         {
-            // No keys (or only blank ones) means nobody can change accounts, rather than everybody.
+            // No keys (or only blank ones) means nobody can read or change accounts, rather than everybody.
             using var factory = CreateFactory("", "  ");
 
             var response = await factory.CreateClient().SendAsync(Request(method, url, ""), Ct);
@@ -258,7 +285,7 @@ namespace Demo.Tests
         }
 
         [Fact]
-        public async Task Write_WithoutKey_IsRefusedBeforeValidation()
+        public async Task Request_WithoutKey_IsRefusedBeforeValidation()
         {
             // An invalid body from an unauthenticated client gets 401, not a 400 describing the rules.
             using var factory = CreateFactory("key-one");
@@ -268,32 +295,30 @@ namespace Demo.Tests
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
 
-        [Theory]
-        [InlineData("/accounts")]
-        [InlineData("/accounts/1")]
-        [InlineData("/accounts/by-snam/TST001")]
-        [InlineData("/accounts/search?term=Happy")]
-        [InlineData("/Account/GetAllAccounts")]
-        [InlineData("/Account/GetAccount?searchParameter=Happy")]
-        [InlineData("/health")]
-        public async Task Reads_NeedNoKey(string url)
+        [Fact]
+        public async Task Health_NeedsNoKey()
         {
             using var factory = CreateFactory("key-one");
 
-            var response = await factory.CreateClient().GetAsync(url, Ct);
+            var response = await factory.CreateClient().GetAsync("/health", Ct);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
+        // So an endpoint added later can't be left open by mistake.
         [Fact]
-        public async Task Reads_WithWrongKey_StillWork()
+        public void EveryControllerEndpoint_NeedsAKey()
         {
-            // A wrong key only matters where a key is needed.
             using var factory = CreateFactory("key-one");
-            var client = factory.CreateClient();
-            client.DefaultRequestHeaders.Add("X-Api-Key", "nope");
+            var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+                .Where(e => e.Metadata.GetMetadata<ControllerActionDescriptor>() is not null).ToList();
 
-            Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/accounts", Ct)).StatusCode);
+            Assert.NotEmpty(endpoints);
+            Assert.All(endpoints, e =>
+            {
+                Assert.NotNull(e.Metadata.GetMetadata<IAuthorizeData>());
+                Assert.Null(e.Metadata.GetMetadata<IAllowAnonymous>());
+            });
         }
     }
 }

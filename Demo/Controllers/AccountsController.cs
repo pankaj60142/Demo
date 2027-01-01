@@ -15,7 +15,10 @@ namespace Demo.Controllers
 {
     // Resource-style endpoints for accounts. The original /Account/... endpoints
     // (AccountController) still work, but new code should use these.
+    // Every endpoint, reads included, needs an API key (see ApiKeyAuthentication.cs).
     [ApiController]
+    [Authorize]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [Route("accounts")]
     [Tags("Accounts")]
     [Produces("application/json")]
@@ -144,8 +147,6 @@ namespace Demo.Controllers
         /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.
         /// To make sure nobody else changed the account since you read it, send its ETag in If-Match: if the account has changed, nothing is saved and the answer is 412.</remarks>
         [HttpPatch("by-snam/{snam}")]
-        [Authorize]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [Consumes("application/json")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -171,8 +172,6 @@ namespace Demo.Controllers
         /// <remarks>Returns the account after the change. Sending its current name changes nothing and also returns 200.
         /// To make sure nobody else changed the account since you read it, send its ETag in If-Match: if the account has changed, nothing is saved and the answer is 412.</remarks>
         [HttpPatch("{id:int}")]
-        [Authorize]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [Consumes("application/json")]
         [ProducesResponseType<Account>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -205,8 +204,6 @@ namespace Demo.Controllers
         /// <summary>Adds an account.</summary>
         /// <remarks>Returns the new account, with the AccountID the database gave it, and its URL in the Location header.</remarks>
         [HttpPost]
-        [Authorize]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [Consumes("application/json")]
         [ProducesResponseType<Account>(StatusCodes.Status201Created)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
@@ -241,8 +238,6 @@ namespace Demo.Controllers
         /// <summary>Deletes the account with this Snam (case-insensitive).</summary>
         /// <remarks>To delete it only if nobody changed it since you read it, send its ETag in If-Match: if it has changed, nothing is deleted and the answer is 412.</remarks>
         [HttpDelete("by-snam/{snam}")]
-        [Authorize]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -263,8 +258,6 @@ namespace Demo.Controllers
         /// <summary>Deletes the account with this AccountID.</summary>
         /// <remarks>To delete it only if nobody changed it since you read it, send its ETag in If-Match: if it has changed, nothing is deleted and the answer is 412.</remarks>
         [HttpDelete("{id:int}")]
-        [Authorize]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
@@ -300,10 +293,8 @@ namespace Demo.Controllers
         /// <param name="snam">Only changes to the account(s) with this Snam.</param>
         /// <param name="limit">How many changes to return: 1 to 500 (default 50).</param>
         [HttpGet("changes")]
-        [Authorize]
         [ProducesResponseType<IEnumerable<AccountChange>>(StatusCodes.Status200OK)]
         [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status500InternalServerError)]
         public Task<ActionResult<IEnumerable<AccountChange>>> GetChanges([FromQuery] string snam, [FromQuery] int? limit)
         {

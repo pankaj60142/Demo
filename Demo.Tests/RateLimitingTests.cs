@@ -16,8 +16,8 @@ using Xunit;
 
 namespace Demo.Tests
 {
-    // Each client gets a number of requests per minute: one count for reads, another for
-    // the endpoints that need an API key.
+    // Each client gets a number of requests per minute: one count for reads with a valid key,
+    // another for changes and for requests without a valid key.
     public class RateLimitingTests
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -67,9 +67,9 @@ namespace Demo.Tests
 
             for (var i = 0; i < 3; i++)
             {
-                Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Read(), Ct)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Read("key-one"), Ct)).StatusCode);
             }
-            var refused = await client.SendAsync(Read(), Ct);
+            var refused = await client.SendAsync(Read("key-one"), Ct);
 
             Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
             var retryAfter = int.Parse(Assert.Single(refused.Headers.GetValues("Retry-After")));
@@ -132,6 +132,19 @@ namespace Demo.Tests
         }
 
         [Fact]
+        public async Task ReadsWithoutAValidKey_HaveTheLowerLimitToo()
+        {
+            // Otherwise keys could be guessed faster by trying them on reads.
+            using var factory = CreateFactory(reads: 100, writes: 2);
+            var client = factory.CreateClient();
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(Read("guess-1"), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(Read(), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await client.SendAsync(Read("guess-3"), Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Read("key-one"), Ct)).StatusCode);
+        }
+
+        [Fact]
         public async Task Zero_TurnsALimitOff()
         {
             using var factory = CreateFactory(reads: 0, writes: 0);
@@ -139,7 +152,7 @@ namespace Demo.Tests
 
             for (var i = 0; i < 20; i++)
             {
-                Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Read(), Ct)).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Read("key-one"), Ct)).StatusCode);
                 Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(Rename("key-one"), Ct)).StatusCode);
             }
         }
@@ -149,6 +162,8 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory(reads: 1, writes: null);
             var client = factory.CreateClient();
+
+            client.DefaultRequestHeaders.Add(ApiKeyAuthenticationHandler.HeaderName, "key-one");
 
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/Account/GetAllAccounts", Ct)).StatusCode);
             Assert.Equal(HttpStatusCode.TooManyRequests, (await client.GetAsync("/accounts", Ct)).StatusCode);
