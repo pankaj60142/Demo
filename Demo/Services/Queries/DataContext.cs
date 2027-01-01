@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 namespace Demo.Services.Queries
 {
+    // All the SQL the API runs, in one place. Values are always passed as parameters, never put into the text,
+    // so a request can't inject SQL.
     public class DataContext : IDataContext
     {
         public string GetAllAccounts => "SELECT [AccountID], [AccountName], [Snam] FROM [dbo].[ACCOUNTS]";

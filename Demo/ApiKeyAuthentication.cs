@@ -39,14 +39,16 @@ namespace Demo
 
         private readonly IConfiguration _configuration;
         private readonly IHostEnvironment _environment;
+        private readonly LogThrottle _logThrottle;
 
         public ApiKeyAuthenticationHandler(
             IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
-            IConfiguration configuration, IHostEnvironment environment)
+            IConfiguration configuration, IHostEnvironment environment, LogThrottle logThrottle)
             : base(options, logger, encoder)
         {
             _configuration = configuration;
             _environment = environment;
+            _logThrottle = logThrottle;
         }
 
         public const string HashPrefix = "sha256:";
@@ -107,7 +109,12 @@ namespace Demo
             var match = AcceptedKeys(_configuration, _environment).Where(k => SameHash(sentHash, k.Hash)).ToList().FirstOrDefault();
             if (match is null)
             {
-                Logger.LogWarning("Rejected a request to {Path} with an unknown API key.", Request.Path);
+                var client = RateLimiting.ClientOf(Context);
+                if (_logThrottle.ShouldLog("unknown key", client))
+                {
+                    Logger.LogWarning("Rejected a request to {Path} with an unknown API key from {Client}. More of these in the next minute aren't logged.",
+                        Request.Path, client);
+                }
                 return Task.FromResult(AuthenticateResult.Fail("Unknown API key."));
             }
 

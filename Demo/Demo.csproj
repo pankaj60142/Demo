@@ -16,7 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.100" />
-    <PackageReference Include="log4net" Version="3.6.0" />
+    <PackageReference Include="log4net" Version="3.7.0" />
     <PackageReference Include="MicroKnights.Log4NetAdoNetAppender" Version="2.2.0" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
     <!-- Pinned: Microsoft.Data.SqlClient 8.0.0 pulls 10.0.15, which has GHSA-jhxf-6qff-p2jg -->

@@ -60,6 +60,10 @@ namespace Demo.Tests
         private static int LogRows(string where = "1 = 1") =>
             SqlServerDatabase.Scalar<int>($"SELECT COUNT(*) FROM [Log] WHERE {where}");
 
+        // What the old endpoints' controller logs: a start and a finish entry for each request. The app also logs
+        // a line for each request, calls to deprecated endpoints, and its own startup.
+        private const string FromController = "[Logger] = 'Demo.Controllers.AccountController'";
+
         private static async Task<T> WaitForAsync<T>(Func<T> read, Func<T, bool> done)
         {
             var value = read();
@@ -481,6 +485,42 @@ namespace Demo.Tests
             Assert.Contains("NoSuchDatabase", exception);
         }
 
+        // What the app logs through ILogger reaches the Log table too (see Log4NetLoggerProvider.cs).
+        [Fact]
+        public async Task Logging_WritesRequestsAndRefusedKeysToTheLogTable()
+        {
+            RequireSqlServer();
+            using var factory = CreateFactory();
+            var withKey = factory.CreateClientWithApiKey();
+            var wrongKey = factory.CreateClient();
+            wrongKey.DefaultRequestHeaders.Add(ApiKeyAuthenticationHandler.HeaderName, "wrong");
+
+            await withKey.GetAsync("/accounts/1", Ct);
+            await wrongKey.DeleteAsync("/accounts/1", Ct);
+
+            Assert.Equal(1, await WaitForAsync(
+                () => LogRows($"[Logger] = 'Demo.RequestLogging' AND [Level] = 'INFO' AND [Message] LIKE 'GET /accounts/1 answered 200 %key:{TestApiKey.ClientName}.'"),
+                count => count >= 1));
+            Assert.Equal(1, await WaitForAsync(
+                () => LogRows("[Logger] = 'Demo.ApiKeyAuthenticationHandler' AND [Level] = 'WARN' AND [Message] LIKE 'Rejected a request to /accounts/1 %'"),
+                count => count >= 1));
+        }
+
+        // While the database is down, /health must not write to the Log table, which may be in that database.
+        [Fact]
+        public async Task Logging_LeavesOutFailedHealthChecks()
+        {
+            RequireSqlServer();
+            var factory = CreateFactory(apiDatabase: "NoSuchDatabase");
+
+            var response = await factory.CreateClient().GetAsync("/health", Ct);
+            await factory.DisposeAsync(); // writes anything waiting
+
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            Assert.NotEqual(0, LogRows()); // the startup entries
+            Assert.Equal(0, LogRows("[Logger] LIKE '%HealthChecks%' OR [Level] = 'ERROR'"));
+        }
+
         // Batching (see Log4Net.config): entries wait in memory until an error, a full buffer,
         // the timer (Log4Net:FlushIntervalSeconds) or shutdown writes them.
 
@@ -496,10 +536,10 @@ namespace Demo.Tests
                 await client.GetAsync("/Account/GetAllAccounts", Ct);
             }
             await Task.Delay(500, Ct);
-            Assert.Equal(0, LogRows()); // 6 entries waiting in the buffer
+            Assert.Equal(0, LogRows()); // all waiting in the buffer
 
             await factory.DisposeAsync(); // stopping the app flushes them
-            Assert.Equal(6, LogRows("[Level] = 'INFO'"));
+            Assert.Equal(6, LogRows(FromController + " AND [Level] = 'INFO'"));
         }
 
         [Fact]
@@ -511,7 +551,7 @@ namespace Demo.Tests
 
             await client.GetAsync("/Account/GetAllAccounts", Ct);
 
-            var rows = await WaitForAsync(() => LogRows(), count => count >= 2);
+            var rows = await WaitForAsync(() => LogRows(FromController), count => count >= 2);
             Assert.Equal(2, rows); // written by the timer, while the app keeps running
         }
 
@@ -537,8 +577,9 @@ namespace Demo.Tests
             using var factory = CreateFactory(flushSeconds: 3600);
             var client = factory.CreateClientWithApiKey();
 
-            // 26 requests log 52 entries; the buffer holds 50, so the 51st entry sends a batch.
-            for (var i = 0; i < 26; i++)
+            // Each request logs 4 entries, and the app a few at startup, so 13 requests log between 51 and 100.
+            // The buffer holds 50, so the 51st entry sends a batch and the rest wait.
+            for (var i = 0; i < 13; i++)
             {
                 await client.GetAsync("/Account/GetAllAccounts", Ct);
             }

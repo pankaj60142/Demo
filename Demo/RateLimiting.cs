@@ -78,8 +78,13 @@ namespace Demo
                 : 60;
             context.Response.Headers.RetryAfter = retryAfter.ToString(CultureInfo.InvariantCulture);
 
-            context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RateLimiting))
-                .LogWarning("Too many requests from {Client}: refused {Method} {Path}.", ClientOf(context), context.Request.Method, context.Request.Path);
+            var client = ClientOf(context);
+            if (context.RequestServices.GetRequiredService<LogThrottle>().ShouldLog("rate limit", client))
+            {
+                context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RateLimiting))
+                    .LogWarning("Too many requests from {Client}: refused {Method} {Path}. More refusals in the next minute aren't logged.",
+                        client, context.Request.Method, context.Request.Path);
+            }
 
             await context.Response.WriteAsJsonAsync(new ProblemDetails
             {
