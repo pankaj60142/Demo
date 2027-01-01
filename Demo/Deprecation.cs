@@ -38,15 +38,24 @@ namespace Demo
             app.Use(async (context, next) =>
             {
                 var deprecated = context.GetEndpoint()?.Metadata.GetMetadata<DeprecatedEndpointAttribute>();
-                if (deprecated is not null)
+                if (deprecated is null)
                 {
-                    var successor = context.Request.PathBase + Successor(deprecated.Successor, context.Request.Query);
-                    AddHeaders(context, successor);
+                    await next(context);
+                    return;
+                }
+
+                var successor = context.Request.PathBase + Successor(deprecated.Successor, context.Request.Query);
+                AddHeaders(context, successor);
+                await next(context);
+
+                // Logged afterwards, when authentication has said which API key it was. Requests over the
+                // rate limit aren't logged here, so a flood of them can't fill the logs.
+                if (context.Response.StatusCode != StatusCodes.Status429TooManyRequests)
+                {
                     context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(Deprecation))
                         .LogInformation("Deprecated endpoint {Method} {Path} called by {Client}; it is replaced by {Successor}.",
-                            context.Request.Method, context.Request.Path, RateLimiting.ClientOf(context), successor);
+                            context.Request.Method, context.Request.Path, RateLimiting.ClientOf(context), deprecated.Successor); // without the request's values
                 }
-                await next(context);
             });
 
         private static void AddHeaders(HttpContext context, string successor)

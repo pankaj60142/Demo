@@ -8,6 +8,9 @@ using System.Threading.Tasks;
 
 namespace Demo.Services
 {
+    // Opens a connection to ConnectionStrings:DemoConnection for each piece of work and closes it afterwards
+    // (SqlClient pools connections, so this is cheap). Database errors are wrapped with the repository's name;
+    // the original error stays in InnerException, and so in the Log table's Exception column.
     public abstract class BaseRepository
     {
         private readonly IConfiguration _configuration;

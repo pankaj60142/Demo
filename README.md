@@ -7,6 +7,7 @@ What it does:
 - Lists accounts, with [search and paging](#paging), and finds one by AccountID, AccountName or Snam.
 - Adds, renames (`PATCH`) and deletes accounts under [`/accounts`](#accounts-current), by AccountID or by Snam. These changes need an [API key](#api-keys), which can be stored as a `sha256:` hash, and each one is recorded in the [audit trail](#audit-trail).
 - Sends [ETags](#etags-and-safe-changes), so clients can skip unchanged reads and avoid overwriting someone else's change.
+- Sends security headers, refuses oversized requests and logs every request with [who made it](#logging).
 - Limits each client's [requests per minute](#rate-limits) and reports database status at [`/health`](#health-check).
 - Keeps the original [`/Account` endpoints](#account-deprecated) working, marked deprecated with a `Sunset` date of **30 June 2027**.
 - In Development, serves an OpenAPI description and a [Scalar](https://scalar.com/) page for trying the endpoints in the browser.
@@ -54,6 +55,9 @@ Demo/
   DatabaseHealthCache.cs             # Keeps the database check's result for a few seconds
   ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
   RateLimiting.cs                    # Requests per minute for each client
+  SecurityHeaders.cs                 # Security headers and the largest request body
+  RequestLogging.cs                  # One log line for each request
+  Log4NetLoggerProvider.cs           # Sends the app's ILogger entries to log4net
   ForwardedHeaders.cs                # Client addresses from X-Forwarded-For, from trusted proxies only
   Deprecation.cs                     # Deprecation, Sunset and Link headers on the old endpoints
   AccountETag.cs                     # ETags for accounts
@@ -84,6 +88,7 @@ Demo.Tests/
   DevelopmentKeyTests.cs             # Tests that the development key only works in Development
   ETagTests.cs                       # Tests for ETags, If-Match and If-None-Match
   PagingTests.cs                     # Tests for search and paging on GET /accounts
+  HardeningTests.cs                  # Tests for security headers, request size, errors and request logging
   DeprecationTests.cs                # Tests for the old endpoints' deprecation headers
   coverage.config                    # Which code the coverage measures (the app, not the tests)
   SqlServer*.cs                      # End-to-end tests against a real SQL Server
@@ -258,6 +263,14 @@ Use `printf %s`, not `echo`, so no newline is hashed with the key. Plain and has
 
 A request without a valid key gets `401`, with a `WWW-Authenticate: ApiKey header="X-Api-Key"` header and a body saying whether the key was missing or unknown. Keys are sent in plain text in the header, so use HTTPS anywhere other than your own machine.
 
+### Security headers and request size
+
+- Every response has `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`.
+- Answers to requests with a valid API key also have `Cache-Control: no-store`, so caches don't keep them.
+- Outside Development, HTTPS responses have `Strict-Transport-Security` (30 days), which tells browsers to use only HTTPS for that host. It isn't sent for `localhost`.
+- A request body over 64 KB is refused with `413`.
+- An error no endpoint handles gets a `500` problem-details body without details; the details are in the [log](#logging).
+
 ### Rate limits
 
 Each client can make a limited number of requests per minute, so one busy or broken client can't crowd out the others, and API keys can't be guessed quickly:
@@ -275,7 +288,7 @@ Each client can make a limited number of requests per minute, so one busy or bro
 - Set a value to `0` to turn that limit off. A changed value applies without a restart (counts start again).
 - The counts are kept in memory, per running copy of the API, and start again each minute.
 
-Over the limit, the API answers `429 Too Many Requests` with a `Retry-After` header (seconds until the minute is up) and a problem-details body. The app logs a warning for each refused request.
+Over the limit, the API answers `429 Too Many Requests` with a `Retry-After` header (seconds until the minute is up) and a problem-details body. The app logs a warning the first time in a minute that a client is refused.
 
 #### Behind a reverse proxy or load balancer
 
@@ -757,6 +770,15 @@ git tag -a $tag -m $tag; git push origin $tag
 
 Every action writes start/finish messages, and any errors, to the `Log` table through log4net (`Demo/Log4Net.config`). For errors, the `Exception` column holds the full exception and stack trace; for other entries it's `NULL`.
 
+The table also gets:
+- **one line for each request**, with the method, path, status, time taken, and the API key's name or the IP address, for example `GET /accounts/1 answered 200 in 4 ms for key:billing-app.` The query string and the key itself are never logged. `/health` and `429` answers are left out. Answers of `500` and above are warnings.
+- **refused API keys** and clients over their [rate limit](#rate-limits), at most once a minute for each client, so a flood of requests can't fill the table.
+- calls to the [deprecated endpoints](#account-deprecated), and warnings at startup, such as no API keys being configured.
+
+Which of these are written follows `Logging:LogLevel` in `appsettings.json`. For only warnings and errors in the log file and table, add `"Log4Net": { "LogLevel": { "Default": "Warning" } }` inside `Logging`; the start/finish messages aren't affected. Failed [health checks](#health-check) go to the console but not to log4net, so `/health` never waits for a database that's down.
+
+The `Log` table isn't emptied automatically, so delete old rows now and then, for example `DELETE FROM [dbo].[Log] WHERE [Date] < DATEADD(day, -90, GETDATE())`.
+
 log4net uses the `ConnectionStrings:log4net` setting, so it can be changed the same ways as the API's own connection string (in `appsettings.json` or with the `ConnectionStrings__log4net` environment variable).
 
 Entries are written to the `Log` table **in batches**, one connection and transaction per batch instead of one per entry. Waiting entries are written:
@@ -773,4 +795,4 @@ To see recent entries, run:
 SELECT TOP 50 * FROM [dbo].[Log] ORDER BY [Date] DESC
 ```
 
-The app also writes logs to the console, the Debug output and the Windows Event Log.
+The same entries go to the file `Logs/WebApp.log` (up to 10 older files of 10 MB are kept). What the app logs through ASP.NET Core also goes to the console, the Debug output and, from warnings up, the Windows Event Log.

@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 namespace Demo.Services.Repository
 {
+    // Where accounts are kept: SQL Server (AccountRepository) or memory (InMemoryAccountRepository),
+    // chosen by the Database:Provider setting.
     public interface IAccountRepository
     {
         Task<IEnumerable<Account>> GetAllAccounts();

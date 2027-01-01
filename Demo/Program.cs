@@ -20,7 +20,7 @@ using System.Threading.Tasks;
 var builder = WebApplication.CreateBuilder(args);
 
 // Logging: console and debug output, plus the Windows Event Log on Windows.
-// log4net (file and Log table) is set up separately below.
+// log4net (file and Log table) is set up separately below, once the configuration is final.
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
 builder.Logging.AddDebug();
@@ -28,6 +28,8 @@ if (OperatingSystem.IsWindows())
 {
     builder.Logging.AddEventLog();
 }
+Log4NetLoggerProvider.AddTo(builder.Logging, builder.Environment); // and the log file and Log table, through log4net
+builder.Services.AddSingleton<LogThrottle>();
 
 // Database: "SqlServer" (default) or "InMemory", from Database:Provider in appsettings.json
 // or the Database__Provider environment variable. The setting is read from the app's final
@@ -40,6 +42,8 @@ builder.Services.AddTransient<IAccountRepository>(services =>
         : ActivatorUtilities.CreateInstance<AccountRepository>(services));
 builder.Services.AddTransient<IAccountService, AccountService>();
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails(); // a problem-details body for errors no endpoint handles
+builder.Services.AddDemoRequestLimits(); // largest request body (see SecurityHeaders.cs)
 
 // API key authentication for the endpoints that change accounts (see ApiKeyAuthentication.cs).
 // Keys come from Authentication:ApiKeys, for example the Authentication__ApiKeys__0 environment variable.
@@ -102,7 +106,14 @@ Log4NetSetup.Configure(app.Environment, app.Configuration, useInMemoryDatabase);
 // in the ForwardedHeaders section (see ForwardedHeaders.cs). First, so everything after sees them.
 app.UseDemoForwardedHeaders(app.Configuration, app.Logger);
 
+app.UseDemoRequestLogging(); // one log line for each request
+app.UseSecurityHeaders();
 // In Development, WebApplication shows the developer exception page automatically.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler(); // a plain 500 with no details of the error, which is logged
+    app.UseHsts();             // tells browsers to use only HTTPS for this site (not sent over HTTP or for localhost)
+}
 app.UseHttpsRedirection();
 app.UseDeprecationHeaders(); // Deprecation, Link and Sunset headers on the old /Account endpoints
 app.UseAuthentication();

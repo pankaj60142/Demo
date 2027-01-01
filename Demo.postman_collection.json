@@ -50,7 +50,11 @@
 								"type": "text/javascript",
 								"exec": [
 									"pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-									"pm.test(\"Body is Healthy\", () => pm.expect(pm.response.text()).to.eql(\"Healthy\"));"
+									"pm.test(\"Body is Healthy\", () => pm.expect(pm.response.text()).to.eql(\"Healthy\"));",
+									"pm.test(\"Security headers are sent\", () => {",
+									"    pm.response.to.have.header(\"X-Content-Type-Options\", \"nosniff\");",
+									"    pm.response.to.have.header(\"X-Frame-Options\", \"DENY\");",
+									"});"
 								]
 							}
 						}
@@ -1710,7 +1714,8 @@
 											"    pm.expect(changes[1].oldAccountName).to.eql(null);",
 											"    pm.expect(changes[1].newAccountName).to.eql(\"Brave\");",
 											"});",
-											"pm.test(\"Names the API key used\", () => changes.forEach(c => pm.expect(c.changedBy).to.be.a(\"string\").and.not.empty));"
+											"pm.test(\"Names the API key used\", () => changes.forEach(c => pm.expect(c.changedBy).to.be.a(\"string\").and.not.empty));",
+											"pm.test(\"The audit trail isn't kept by caches\", () => pm.response.to.have.header(\"Cache-Control\", \"no-store\"));"
 										]
 									}
 								}

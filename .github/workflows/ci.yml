@@ -132,7 +132,7 @@ jobs:
 
       - name: Merge them into one report
         run: |
-          dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
+          dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.5
           reportgenerator -reports:"coverage/*.cobertura.xml" -targetdir:coverage/report \
             -reporttypes:"Html;MarkdownSummaryGithub;Cobertura" -sourcedirs:"$PWD" -title:"Demo"
           cat coverage/report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
