@@ -5,7 +5,8 @@ A small ASP.NET Core Web API (targeting **.NET 11**) for the `ACCOUNTS` table, b
 What it does:
 
 - Lists accounts, with [search and paging](#paging), and finds one by AccountID, AccountName or Snam.
-- Adds, renames (`PATCH`) and deletes accounts under [`/accounts`](#accounts-current), by AccountID or by Snam. These changes need an [API key](#api-keys), which can be stored as a `sha256:` hash, and each one is recorded in the [audit trail](#audit-trail).
+- Adds, renames (`PATCH`) and deletes accounts under [`/accounts`](#accounts-current), by AccountID or by Snam, and records each change in the [audit trail](#audit-trail).
+- Needs an [API key](#api-keys) to read or change accounts. Keys can be stored as `sha256:` hashes.
 - Sends [ETags](#etags-and-safe-changes), so clients can skip unchanged reads and avoid overwriting someone else's change.
 - Sends security headers, refuses oversized requests and logs every request with [who made it](#logging).
 - Limits each client's [requests per minute](#rate-limits) and reports database status at [`/health`](#health-check).
@@ -53,7 +54,7 @@ Demo/
   DatabaseProvider.cs                # Reads the Database:Provider setting
   DatabaseHealthCheck.cs             # Database check behind GET /health
   DatabaseHealthCache.cs             # Keeps the database check's result for a few seconds
-  ApiKeyAuthentication.cs            # Checks the X-Api-Key header for changes to accounts
+  ApiKeyAuthentication.cs            # Checks the X-Api-Key header
   RateLimiting.cs                    # Requests per minute for each client
   SecurityHeaders.cs                 # Security headers and the largest request body
   RequestLogging.cs                  # One log line for each request
@@ -208,7 +209,9 @@ The API uses **Microsoft.Data.SqlClient**, which encrypts connections by default
 
 ### API keys
 
-Creating, renaming and deleting accounts need an **API key**, sent in the `X-Api-Key` header, and so does reading the [audit trail](#audit-trail). Reading accounts, `/health`, `/scalar` and `/openapi` need no key.
+Every endpoint that reads or changes accounts needs an **API key**, sent in the `X-Api-Key` header, including the [audit trail](#audit-trail) and the deprecated `/Account` endpoints. Only `/health` and, in Development, `/scalar` and `/openapi` need no key.
+
+> **Upgrading from V2027.1.1 or earlier:** reading accounts used to need no key. Give every client that only reads a key of its own before you upgrade, or it gets `401`.
 
 The keys the API accepts are listed under `Authentication:ApiKeys`. Give each client its own key, with a name. The audit trail records which name made each change, and you can replace one client's key without stopping the others:
 
@@ -223,7 +226,7 @@ The keys the API accepts are listed under `Authentication:ApiKeys`. Give each cl
 
 Names can be up to 100 characters. Keys can also be listed without names (`"ApiKeys": [ "<key>" ]`), in which case the audit trail names them after their position: `ApiKeys:0`, `ApiKeys:1` and so on.
 
-- `appsettings.json` lists **no keys**, so until you add one, nobody can change accounts (the app logs a warning at startup). Reading still works.
+- `appsettings.json` lists **no keys**, so until you add one, nobody can read or change accounts (the app logs a warning at startup).
 - `appsettings.Development.json` lists the key `local-dev-api-key`, named `local-dev`, so `dotnet run`, Visual Studio and Docker Compose work out of the box. Because it's in the repository, the API **accepts it only in the Development environment**: anywhere else it is refused however it is configured (plain or hashed), and the app logs an error at startup. `appsettings.Development.json` is also left out of published builds and the Docker image.
 - When you host the API in IIS, `dotnet publish` writes the `web.config`, which runs it in Production. Don't set `ASPNETCORE_ENVIRONMENT` to `Development` on a server.
 - Keys are case-sensitive and are checked on every request, so adding or removing one in `appsettings.json` takes effect without a restart.
@@ -282,7 +285,7 @@ Each client can make a limited number of requests per minute, so one busy or bro
 }
 ```
 
-- **Reads** are the endpoints anyone can call. **Writes** are the ones that need an [API key](#api-keys), and the two are counted separately.
+- **Reads** are `GET` requests with a valid [API key](#api-keys), and the pages that need no key. **Writes** are changes to accounts, and every request for accounts without a valid key, so keys can't be guessed any faster by trying them on reads. The two are counted separately.
 - A client that sends a valid key is counted by the key's name, so each key has its own count. Anything else, including a request with a wrong key, is counted by IP address.
 - `/health` is never limited, so load balancers and monitors never get `429`. Its database check is kept for a few seconds instead (see [Health check](#health-check)).
 - Set a value to `0` to turn that limit off. A changed value applies without a restart (counts start again).
@@ -352,11 +355,11 @@ Endpoints marked 🔑 need an [API key](#api-keys) in the `X-Api-Key` header, an
 
 | Method | Route | Description |
 |--------|-------|-------------|
-| GET    | `/accounts` | Returns accounts in AccountID order: all of them, or with `?search=` those whose AccountName or Snam contains the text (any case) or whose AccountID is the number. Add `page` and `pageSize` for one page at a time (see [Paging](#paging)). The `X-Total-Count` header says how many match. |
+| GET    | `/accounts` 🔑 | Returns accounts in AccountID order: all of them, or with `?search=` those whose AccountName or Snam contains the text (any case) or whose AccountID is the number. Add `page` and `pageSize` for one page at a time (see [Paging](#paging)). The `X-Total-Count` header says how many match. |
 | POST   | `/accounts` 🔑 | Adds an account. The body is `{ "accountName": "...", "snam": "..." }`. Returns `201` with the new account (and its URL in the `Location` header), `409` if another account already has that Snam (ignoring case), and `400` if a value is empty or too long. |
-| GET    | `/accounts/{id}` | Returns the account with that AccountID, or `404`. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
-| GET    | `/accounts/by-snam/{snam}` | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
-| GET    | `/accounts/search?term=` | Returns the **first** account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. To get every match, use `GET /accounts?search=`. |
+| GET    | `/accounts/{id}` 🔑 | Returns the account with that AccountID, or `404`. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
+| GET    | `/accounts/by-snam/{snam}` 🔑 | Returns the account with that Snam (any case), or `404`. `400` if the Snam is over 50 characters. Sends an [ETag](#etags-and-safe-changes); `304` with `If-None-Match`. |
+| GET    | `/accounts/search?term=` 🔑 | Returns the **first** account whose AccountID, AccountName **or** Snam matches `term` (any case), or `404`. `400` if `term` is empty. To get every match, use `GET /accounts?search=`. |
 | PATCH  | `/accounts/{id}` 🔑 | Changes AccountName for the account with that AccountID. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that AccountID, and `400` if the name is empty or over 240 characters. With `If-Match`, `412` if the account has changed. |
 | PATCH  | `/accounts/by-snam/{snam}` 🔑 | Changes AccountName for the account with that Snam. The body is `{ "accountName": "..." }`. Returns `200` with the account (also when the name was already the same), `404` if no account has that Snam, and `400` if the name is empty or over 240 characters. With `If-Match`, `412` if the account has changed. |
 | GET    | `/accounts/changes` 🔑 | Lists who created, renamed or deleted accounts, newest first (see [Audit trail](#audit-trail)). Optional `snam` (any case) and `limit` (1 to 500, default 50); `400` otherwise. |
@@ -375,7 +378,7 @@ A `400` from these endpoints is a [validation problem](https://www.rfc-editor.or
 
 ### Account (deprecated)
 
-The original endpoints still work exactly as before, so existing clients don't break. The OpenAPI description marks them as deprecated, and new clients should use the routes above.
+The original endpoints still work as before, except that reading now needs an [API key](#api-keys) too, as on the new routes. The OpenAPI description marks them as deprecated, and new clients should use the routes above.
 
 Every response from them, errors included, also says so in headers that clients and monitoring tools can act on:
 
@@ -401,8 +404,8 @@ Link: </accounts>; rel="successor-version", <https://github.com/pankaj60142/Demo
 
 | Method | Route                     | Query parameters               | Replaced by | Description |
 |--------|---------------------------|--------------------------------|-------------|-------------|
-| GET    | `/Account/GetAllAccounts` | none                           | `GET /accounts` | Returns every account. |
-| GET    | `/Account/GetAccount`     | `searchParameter`              | `GET /accounts/search` | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
+| GET    | `/Account/GetAllAccounts` 🔑 | none                           | `GET /accounts` | Returns every account. |
+| GET    | `/Account/GetAccount` 🔑 | `searchParameter`              | `GET /accounts/search` | Returns the first account whose AccountID, AccountName **or** Snam matches the value. Returns `404` if nothing matches and `400` if the value is empty. |
 | PUT    | `/Account/UpdateAccount` 🔑 | `newAccountName`, `snam`       | `PATCH /accounts/by-snam/{snam}` | Changes AccountName for the account with that Snam. Returns `200` when it updates, `204` when the name is already the same, `404` if no account has that Snam, and `400` if either value is empty or too long (`newAccountName` over 240 characters, `snam` over 50, matching the table columns). |
 
 On every endpoint, inputs are trimmed of surrounding spaces, and an update that only changes the case of a name (`Happy` to `HAPPY`) is saved. If an unexpected error occurs (for example, the database can't be reached), the endpoint logs it and returns `500` with a problem-details body.
@@ -421,6 +424,7 @@ Without `page` or `pageSize`, the whole list comes back, as before. With either,
 
 ```
 GET /accounts?search=tst&page=2&pageSize=2
+X-Api-Key: local-dev-api-key
 
 X-Total-Count: 3
 Link: </accounts?search=tst&page=1&pageSize=2>; rel="first", </accounts?search=tst&page=1&pageSize=2>; rel="prev", </accounts?search=tst&page=2&pageSize=2>; rel="last"
@@ -440,7 +444,7 @@ Every response that returns one account (by ID, by Snam, search, create and rena
 `If-Match` takes one or more ETags (`"a1…", "b2…"`) or `*` (any version of the account). A weak ETag (`W/"…"`) never matches, and a header that isn't an ETag list gets `400`.
 
 ```bash
-etag=$(curl -s -D - -o /dev/null http://localhost:8080/accounts/by-snam/TST001 | awk 'tolower($1)=="etag:" {print $2}' | tr -d '\r')
+etag=$(curl -s -D - -o /dev/null -H "X-Api-Key: local-dev-api-key" http://localhost:8080/accounts/by-snam/TST001 | awk 'tolower($1)=="etag:" {print $2}' | tr -d '\r')
 curl -i -X PATCH http://localhost:8080/accounts/by-snam/TST001 -H "X-Api-Key: local-dev-api-key" \
      -H "If-Match: $etag" -H "Content-Type: application/json" -d '{"accountName":"Joyful"}'
 ```
@@ -479,6 +483,7 @@ X-Api-Key: local-dev-api-key
 
 ```http
 GET https://localhost:44338/accounts
+X-Api-Key: local-dev-api-key
 ```
 
 ```json
@@ -491,8 +496,13 @@ GET https://localhost:44338/accounts
 
 ```http
 GET https://localhost:44338/accounts/3
+X-Api-Key: local-dev-api-key
+
 GET https://localhost:44338/accounts/by-snam/TST002
+X-Api-Key: local-dev-api-key
+
 GET https://localhost:44338/accounts/search?term=Happy
+X-Api-Key: local-dev-api-key
 ```
 
 ```http
@@ -546,7 +556,7 @@ If-Match: "<the ETag from GET /accounts/4>"
    Also set `apiKey` to a key the API accepts. The default, `local-dev-api-key`, works with Docker Compose and Development. Every request sends it in the `X-Api-Key` header.
 3. Send requests one by one, or choose **Run collection** to run them all with their tests.
 
-Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, **Create and delete** adds an account with Snam TST900 and then deletes it, and **Update and delete by ID** does the same with TST901, renaming it by its AccountID first, so you can run the collection repeatedly (twice in a row stays within the default [rate limits](#rate-limits)). **ETags** renames TST001 with and without a current ETag, and sets it back. **Audit trail** checks that both changes were recorded. **API key** checks that changes without a valid key are refused.
+Requests for the current endpoints are in the **Accounts** folder, and the old ones in **Account (deprecated)**. The API must start from the sample data (Happy, Lucky, Good). Each **Update** folder changes TST001's name and then sets it back to Happy, **Create and delete** adds an account with Snam TST900 and then deletes it, and **Update and delete by ID** does the same with TST901, renaming it by its AccountID first, so you can run the collection repeatedly (twice in a row stays within the default [rate limits](#rate-limits)). **ETags** renames TST001 with and without a current ETag, and sets it back. **Audit trail** checks that both changes were recorded. **API key** checks that reads and changes without a valid key are refused.
 
 To run it from the command line with [Newman](https://github.com/postmanlabs/newman) (needs Node.js):
 
@@ -627,7 +637,7 @@ Set `DEMO_TEST_SQL_SERVER` first to include the SQL Server tests. `Demo.Tests/co
 docker compose up --build
 ```
 
-Then open `http://localhost:8080/scalar`, `http://localhost:8080/health` or `http://localhost:8080/accounts`.
+Then open `http://localhost:8080/scalar` or `http://localhost:8080/health`. To read accounts, send the key described below, for example `curl -H "X-Api-Key: local-dev-api-key" http://localhost:8080/accounts`.
 
 It starts three services:
 1. **sqlserver**: SQL Server 2025 Express. Its data is kept in the `sqldata` volume.
@@ -677,11 +687,11 @@ docker build -t demo-api .
 docker run --rm -p 8080:8080 demo-api
 ```
 
-Then open `http://localhost:8080/accounts`.
+Then open `http://localhost:8080/health` to see that it runs.
 
 The container uses the **in-memory database** by default, so it works without SQL Server.
 
-It has **no API key** by default, so it can only read accounts. To create, rename or delete them, give it one:
+It has **no API key** by default, so nobody can read or change accounts until you give it one:
 
 ```bash
 docker run --rm -p 8080:8080 -e Authentication__ApiKeys__my_app="<your key>" demo-api
@@ -693,7 +703,7 @@ The **Scalar page and OpenAPI description** are only turned on in Development. T
 docker run --rm -p 8080:8080 -e ASPNETCORE_ENVIRONMENT=Development demo-api
 ```
 
-Development also shows detailed error pages, so don't use it for a deployment. The image doesn't include `appsettings.Development.json`, so pass a key as shown above if you also want to make changes.
+Development also shows detailed error pages, so don't use it for a deployment. The image doesn't include `appsettings.Development.json`, so pass a key as shown above to read or change accounts from the page.
 
 Then open `http://localhost:8080/scalar` (or `http://localhost:8080/openapi/v1.json`).
 

@@ -14,7 +14,10 @@ namespace Demo.Controllers
 {
     // The original endpoints, kept so existing callers keep working.
     // New code should use /accounts (AccountsController).
+    // Every endpoint, reads included, needs an API key (see ApiKeyAuthentication.cs).
     [ApiController]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [Route("[Controller]")]
     [Tags("Account (deprecated)")]
     public class AccountController : ControllerBase
@@ -87,8 +90,6 @@ namespace Demo.Controllers
 
         /// <summary>Deprecated: use PATCH /accounts/by-snam/{snam}.</summary>
         [HttpPut]
-        [Authorize]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [Route("UpdateAccount")]
         [Obsolete("Use PATCH /accounts/by-snam/{snam}.")]
         [DeprecatedEndpoint("/accounts/by-snam/{snam}")]

@@ -60,7 +60,7 @@ namespace Demo.Tests
             Assert.Equal(new[] { "201", "400", "401", "409", "500" }, Responses("/accounts", "post"));
             Assert.Equal(new[] { "204", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "delete"));
             Assert.Equal(new[] { "200", "400", "401", "404", "412", "500" }, Responses("/accounts/by-snam/{snam}", "patch"));
-            Assert.Equal(new[] { "200", "304", "400", "404", "500" }, Responses("/accounts/by-snam/{snam}", "get"));
+            Assert.Equal(new[] { "200", "304", "400", "401", "404", "500" }, Responses("/accounts/by-snam/{snam}", "get"));
             Assert.Equal(new[] { "204", "400", "401", "404", "412", "500" }, Responses("/accounts/{id}", "delete"));
             Assert.Equal(new[] { "200", "400", "401", "404", "412", "500" }, Responses("/accounts/{id}", "patch"));
 
@@ -82,7 +82,9 @@ namespace Demo.Tests
             }
             Assert.Equal(new[]
             {
-                "DELETE /accounts/by-snam/{snam}", "DELETE /accounts/{id}", "GET /accounts/changes",
+                "DELETE /accounts/by-snam/{snam}", "DELETE /accounts/{id}",
+                "GET /Account/GetAccount", "GET /Account/GetAllAccounts",
+                "GET /accounts", "GET /accounts/by-snam/{snam}", "GET /accounts/changes", "GET /accounts/search", "GET /accounts/{id}",
                 "PATCH /accounts/by-snam/{snam}", "PATCH /accounts/{id}", "POST /accounts", "PUT /Account/UpdateAccount",
             }, needsKey.OrderBy(x => x, System.StringComparer.Ordinal));
         }

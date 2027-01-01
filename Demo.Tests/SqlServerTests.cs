@@ -238,7 +238,7 @@ namespace Demo.Tests
                 INSERT INTO ACCOUNTS (AccountName, Snam) VALUES ('100% Happy', 'PCT001'), ('Under_score', 'UND001'), ('Brackets [x]', 'BRK001');
                 """);
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
+            var client = factory.CreateClientWithApiKey();
 
             async Task<string[]> Snams(string query)
             {
@@ -530,13 +530,15 @@ namespace Demo.Tests
             RequireSqlServer();
             var factory = CreateFactory(flushSeconds: 3600); // no timer flush during the test
             var client = factory.CreateClientWithApiKey();
+            // Entries the previous test's app logged while it stopped are written when this app sets up log4net.
+            var before = LogRows();
 
             for (var i = 0; i < 3; i++)
             {
                 await client.GetAsync("/Account/GetAllAccounts", Ct);
             }
             await Task.Delay(500, Ct);
-            Assert.Equal(0, LogRows()); // all waiting in the buffer
+            Assert.Equal(before, LogRows()); // all waiting in the buffer
 
             await factory.DisposeAsync(); // stopping the app flushes them
             Assert.Equal(6, LogRows(FromController + " AND [Level] = 'INFO'"));
@@ -576,6 +578,8 @@ namespace Demo.Tests
             RequireSqlServer();
             using var factory = CreateFactory(flushSeconds: 3600);
             var client = factory.CreateClientWithApiKey();
+            // Entries the previous test's app logged while it stopped are written when this app sets up log4net.
+            var before = LogRows();
 
             // Each request logs 4 entries, and the app a few at startup, so 13 requests log between 51 and 100.
             // The buffer holds 50, so the 51st entry sends a batch and the rest wait.
@@ -584,7 +588,7 @@ namespace Demo.Tests
                 await client.GetAsync("/Account/GetAllAccounts", Ct);
             }
 
-            Assert.InRange(LogRows(), 50, 51);
+            Assert.InRange(LogRows() - before, 50, 51);
         }
     }
 }

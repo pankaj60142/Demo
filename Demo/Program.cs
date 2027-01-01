@@ -45,7 +45,7 @@ builder.Services.AddControllers();
 builder.Services.AddProblemDetails(); // a problem-details body for errors no endpoint handles
 builder.Services.AddDemoRequestLimits(); // largest request body (see SecurityHeaders.cs)
 
-// API key authentication for the endpoints that change accounts (see ApiKeyAuthentication.cs).
+// API key authentication for every endpoint that reads or changes accounts (see ApiKeyAuthentication.cs).
 // Keys come from Authentication:ApiKeys, for example the Authentication__ApiKeys__0 environment variable.
 builder.Services.AddAuthentication(ApiKeyAuthenticationHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.SchemeName, null);
@@ -77,7 +77,7 @@ builder.Services.AddOpenApi("v1", options =>
             Type = SecuritySchemeType.ApiKey,
             In = ParameterLocation.Header,
             Name = ApiKeyAuthenticationHandler.HeaderName,
-            Description = "Needed to create, rename or delete accounts.",
+            Description = "Needed to read or change accounts.",
         };
         return Task.CompletedTask;
     });
@@ -131,7 +131,7 @@ foreach (var key in apiKeys.Where(k => k.IsDevelopmentKey && !app.Environment.Is
 if (!ApiKeyAuthenticationHandler.AcceptedKeys(app.Configuration, app.Environment).Any(k => k.IsValid))
 {
     app.Logger.LogWarning(
-        "No API keys are configured ({Setting}), so accounts can't be created, renamed or deleted. " +
+        "No API keys are configured ({Setting}), so accounts can't be read or changed. " +
         "Add one, for example with the Authentication__ApiKeys__my_app environment variable.",
         ApiKeyAuthenticationHandler.KeysSetting);
 }

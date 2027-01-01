@@ -63,10 +63,9 @@ namespace Demo.Tests
         public async Task ErrorResponses_AreMarkedToo()
         {
             using var factory = CreateFactory();
-            var client = factory.CreateClient();
 
-            var notFound = await client.GetAsync("/Account/GetAccount?searchParameter=nobody", Ct);
-            var noKey = await client.PutAsync("/Account/UpdateAccount?snam=TST001&newAccountName=X", null, Ct);
+            var notFound = await factory.CreateClientWithApiKey().GetAsync("/Account/GetAccount?searchParameter=nobody", Ct);
+            var noKey = await factory.CreateClient().PutAsync("/Account/UpdateAccount?snam=TST001&newAccountName=X", null, Ct);
 
             Assert.Equal(HttpStatusCode.NotFound, notFound.StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, noKey.StatusCode);
@@ -82,7 +81,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory(sunset: "2027-06-30");
 
-            var response = await factory.CreateClient().GetAsync(url, Ct);
+            var response = await factory.CreateClientWithApiKey().GetAsync(url, Ct);
 
             Assert.False(response.Headers.Contains("Deprecation"));
             Assert.False(response.Headers.Contains("Sunset"));
@@ -94,7 +93,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory(sunset: "2027-06-30");
 
-            var response = await factory.CreateClient().GetAsync("/Account/GetAllAccounts", Ct);
+            var response = await factory.CreateClientWithApiKey().GetAsync("/Account/GetAllAccounts", Ct);
 
             Assert.Equal("Wed, 30 Jun 2027 00:00:00 GMT", Assert.Single(response.Headers.GetValues("Sunset")));
         }
@@ -104,7 +103,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory(sunset: "");
 
-            var response = await factory.CreateClient().GetAsync("/Account/GetAllAccounts", Ct);
+            var response = await factory.CreateClientWithApiKey().GetAsync("/Account/GetAllAccounts", Ct);
 
             Assert.True(response.Headers.Contains("Deprecation"));
             Assert.False(response.Headers.Contains("Sunset"));
@@ -115,7 +114,7 @@ namespace Demo.Tests
         {
             using var factory = CreateFactory(sunset: "next summer");
 
-            var response = await factory.CreateClient().GetAsync("/Account/GetAllAccounts", Ct);
+            var response = await factory.CreateClientWithApiKey().GetAsync("/Account/GetAllAccounts", Ct);
 
             Assert.True(response.Headers.Contains("Deprecation"));
             Assert.False(response.Headers.Contains("Sunset"));
